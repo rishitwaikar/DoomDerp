@@ -27,6 +27,10 @@ def quit_now(*_):
     """Ctrl+C: leave at once and quietly, wherever the program is (starting up, scanning, serving). Files are written to a
     .tmp copy and swapped in, so quitting cannot corrupt them."""
     print("\nBye.", flush=True)
+    try:                                             # the Television server, if this app started it, goes down with the app
+        sys.modules["scanner.television"].stop()
+    except Exception:  # noqa: not loaded yet, or nothing to stop
+        pass
     os._exit(0)
 
 
@@ -58,7 +62,7 @@ AUTO_DEMO = ("SCANNER_MOCK" not in os.environ and "--check" not in sys.argv and 
 if AUTO_DEMO:
     os.environ["SCANNER_MOCK"] = "1"              # read by scanner/sources.py when it is imported below
 
-from scanner import assistant, bots, credit, events, filings, markets, metrics, obbdata, obbx, portfolio, research, sources, stage, value  # noqa: E402
+from scanner import assistant, bots, credit, events, filings, markets, metrics, obbdata, obbx, portfolio, research, sources, stage, television, value  # noqa: E402
 from scanner import engine as eng  # noqa: E402
 from scanner import insiders as insidersmod  # noqa: E402
 from scanner import options as optmod  # noqa: E402
@@ -84,6 +88,8 @@ SOURCE_ERROR = apply_source(eng.load_settings())
 if sources.OPENBB:
     obbx.warm()                                      # the OpenBB tab's command list, read in the background
 filings.use(eng.load_settings().get("edgar_identity"), os.path.join(HERE, "data"))
+if eng.load_settings().get("tv_autostart") and television.exe():
+    threading.Thread(target=lambda: television.serve() if True else None, daemon=True).start()      # Settings > Television: start it with the app
 signal.signal(signal.SIGINT, quit_now)               # again: OpenBB installs its own Ctrl+C handler when it loads
 ENGINE = eng.Engine()
 BOT = markets.CUR_ID == "bot"                        # the Bot market reads the other markets' caches: nothing to scan
@@ -107,7 +113,7 @@ elif NEW_VAULT:                                      # another market's first st
     VAULT.write_note("Watchlist.md", "# Watchlist\n\n" + "".join(f"- [[{s}]] {label}\n" for s, label in markets.CUR["bench"]))
 P_PORTFOLIO = os.path.join(eng.DATA, "portfolio.json")
 INSIDERS = obbdata.Insiders(eng.DATA, ENGINE.side_limiter, ENGINE.log)      # used when Settings > Data source is OpenBB
-TABS = ("notes", "calendar", "insiders", "credit", "options", "portfolio")     # tabs Settings can hide
+TABS = ("tv", "notes", "calendar", "insiders", "credit", "options", "portfolio")     # tabs Settings can hide
 TYPES = {".woff2": "font/woff2", ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".svg": "image/svg+xml", ".ico": "image/x-icon"}
 TICKER = re.compile(r"[^A-Z0-9.\-^=]")
@@ -223,8 +229,11 @@ class Handler(BaseHTTPRequestHandler):
             pass                                    # the browser left before the reply: nothing to do
 
     def _body(self):
-        n = int(self.headers.get("Content-Length") or 0)
-        if not n:
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            n = 0
+        if not 0 < n <= 5_000_000:                     # nothing this app is sent comes near 5 MB
             return {}
         try:
             d = json.loads(self.rfile.read(n))
@@ -236,7 +245,10 @@ class Handler(BaseHTTPRequestHandler):
         """Refuse requests another website makes from your browser, and DNS-rebinding tricks (a foreign Host header)."""
         ok = (f"127.0.0.1:{PORT}", f"localhost:{PORT}")
         origin = self.headers.get("Origin")
-        if self.headers.get("Host") not in ok or (origin and origin not in tuple("http://" + h for h in ok)):
+        # Sec-Fetch-Site: browsers say when another site's page is the one asking. Pages may load (Television shows this app in a frame);
+        # the API may not be called from elsewhere, not even by a GET that sends no Origin header.
+        foreign = self.headers.get("Sec-Fetch-Site") == "cross-site" and self.path.startswith("/api/")
+        if self.headers.get("Host") not in ok or (origin and origin not in tuple("http://" + h for h in ok)) or foreign:
             self._send(403, {"error": "forbidden"})
             return False
         return True
@@ -301,6 +313,9 @@ class Handler(BaseHTTPRequestHandler):
                     row = next((x for x in ENGINE.rows() if x.get("t") == t), None)
                     d.update(ticker=t, row={k: row.get(k) for k in ("t", "name", "sector", "industry", "price", "chg", "mcap_b")} if row else None)
                 return self._send(200, d)
+            if u.path == "/api/television":                   # Settings > Television: is the tv command there and its server up
+                st = television.status()
+                return self._send(200, dict(st, link=television.link() if st["healthy"] else None, autostart=bool(eng.load_settings().get("tv_autostart"))))
             if u.path == "/api/volmap":                       # Volatility tab: realised volatility of the most-traded symbols
                 return self._send(200, {"rows": metrics.volmap(ENGINE.rows(), ENGINE.prices), "demo": sources.MOCK})
             if u.path == "/api/credit":                       # gauges: example data; ticker lookup: Yahoo statements
@@ -465,6 +480,29 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/portfolio":
                 eng._save_json(P_PORTFOLIO, portfolio.clean(b.get("positions")))
                 return self._send(200, Host.portfolio())
+            if u.path == "/api/television":                    # show the live app, or a snapshot of the rows on screen, on Television
+                try:
+                    if b.get("what") in ("start", "stop"):
+                        ok = television.serve() if b["what"] == "start" else television.stop()
+                        return self._send(200, {"ok": ok} if ok or b["what"] == "stop" else {"error": "Television's server did not answer within 15 seconds: see data/television/doomderp-server.log"})
+                    if b.get("what") == "autostart":
+                        s = eng.load_settings()
+                        s["tv_autostart"] = bool(b.get("on"))
+                        eng.save_settings(s)
+                        return self._send(200, {"ok": True})
+                    if b.get("what") == "note":                    # the Television tab's chat box: an answer as a document
+                        if not str(b.get("text") or "").strip():
+                            return self._send(200, {"error": "Nothing to put on Television."})
+                        return self._send(200, television.send_note(str(b.get("title") or "Answer")[:120], str(b["text"])[:200000]))
+                    if b.get("what") == "live":
+                        return self._send(200, television.put(f"DoomDerp · live ({markets.CUR['name']})", url=f"http://127.0.0.1:{PORT}/"))
+                    by = {r["t"]: r for r in ENGINE.rows()}
+                    rows = [by[t] for t in dict.fromkeys(ticker(x) for x in (b.get("tickers") or [])[:100]) if t in by]
+                    if not rows:
+                        return self._send(200, {"error": "There are no rows to send yet: run a scan first."})
+                    return self._send(200, television.send_screen(rows, markets.CUR_ID, markets.CUR["name"], markets.public()["source"], sources.MOCK))
+                except Exception as e:  # noqa: tv missing, its server down, or a refusal: show what it said
+                    return self._send(200, {"error": f"Television: {' '.join(str(e).split())[:300]}"})
             if u.path == "/api/obb/run":                       # OpenBB tab: run one listed command with the typed parameters
                 if not (sources.OPENBB and obbx.ready()):
                     return self._send(200, {"error": "OpenBB is not ready."})

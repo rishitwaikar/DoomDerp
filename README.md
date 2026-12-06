@@ -129,7 +129,7 @@ Tabs can be shown or hidden in **Settings → Tabs**.
 - Two themes in **Settings → Theme**: EvilCharts (the default: black, green and red) and Doomderp (amber on black). The screenshots above show EvilCharts.
 - **No data is shipped with this project.** Every source is contacted from your own computer, under that source's terms, and what you download stays in `data/`. See [Your data, your responsibility](docs/SETUP.md#0-your-data-your-responsibility).
 - Everything downloaded is cached in `data/`, which is git-ignored. Delete the folder to start fresh.
-- Already have daily prices? Save them as `data/prices.pkl.import` (a pickled `{ticker: DataFrame}` with Open, High, Low, Close, Volume columns and a date index). The next start uses it and computes every tab from it without the full download.
+- Already have daily prices? (Only ever use a file you made yourself: a pickle file can run code when it is opened.) Save them as `data/prices.pkl.import` (a pickled `{ticker: DataFrame}` with Open, High, Low, Close, Volume columns and a date index). The next start uses it and computes every tab from it without the full download.
 
 ## Optional: an AI assistant in the Notes tab
 
@@ -150,6 +150,25 @@ Three switches next to the question box decide what the model may use, each on i
 notes are sent with the question), **Scanner** (figures from the last scan: the market summary, the strongest symbols
 and any symbol you name) and **Internet** (the provider's own web search; works with Anthropic, OpenAI itself and
 Gemini, and the provider may bill searches separately). With all three off it is a plain chat.
+
+## Optional: Television, a display for your AI agent
+
+[Television](https://github.com/telepath-computer/television) is a separate open-source program by Telepath: a visual
+space where an AI agent puts documents, tables and pages for you. DoomDerp can run it inside the app.
+
+- **Install:** with Node.js 22.12 or newer on your computer, `python3 run.py` installs Television's server into this
+  folder's `node_modules/`. Nothing is installed system-wide or as a background service.
+- **Run:** **Settings → Television → Start Television**, or tick "Start it together with DoomDerp". The server stops when
+  DoomDerp quits. Its channels and access token live in `data/television/`.
+- **Television tab:** Television's own interface inside DoomDerp, with a chat box underneath. The chat is DoomDerp's
+  assistant (your AI provider and key, with the Notes, Scanner and Internet switches); each answer is also saved to
+  Television as a document.
+- **Send to Television** (Screens) puts the rows on screen there as a page your agent can read and build on.
+  **Put DoomDerp on Television (live)** shows the running app; that one needs Television's Mac app.
+- **Mac app or a browser:** paste the connect link from Settings → Television. It contains the access token, so keep it to yourself.
+
+Television sends anonymous usage statistics to its makers by default;
+`node_modules/.bin/tv --home data/television telemetry disable` turns that off.
 
 ## Optional: Telegram messages you build yourself
 
@@ -219,6 +238,7 @@ scanner/
   vault.py             the notes folder as a graph, keyword search
   assistant.py         the AI providers (Anthropic, OpenAI-compatible, Gemini)
   telegram.py          the bot, blocks, schedules
+  television.py        sends a screen or the live app to Television through its tv command (optional)
 static/                the dashboard: plain HTML, CSS and JavaScript, no build step (two themes, fonts/)
 docs/SETUP.md          connecting data sources yourself, and every extension recipe
 docs/bot-notes/        the Bot market's starter notes (copied into vault-bot/ on first use)
@@ -253,7 +273,7 @@ your keys and tokens).
 
 **DoomDerp would not have been possible without:**
 
-- **[OpenVibes](https://openvibes.si) and Khairallah AL-Awady**, whose [Quant Math reference](https://openvibes.si/quant-math) is the
+- **[OpenVibes](https://openvibes.si) and Khairallah AL-Awady ([@eng_khairallah1](https://x.com/eng_khairallah1))**, whose [Quant Math reference](https://openvibes.si/quant-math) is the
   backbone of the Bot market: which formulas a trading bot needs, in what order, and when it uses each one. The 70 quant
   notes, `scanner/quant.py` and `scanner/bots.py` follow its structure and numbering; the wording and code were written
   for this project, and every note links back to the entry it follows. Read the original for the derivations.
@@ -271,6 +291,7 @@ This project also stands on:
   their licences are in [`static/notes/vendor/LICENSES.txt`](static/notes/vendor/LICENSES.txt).
 - [edgartools](https://github.com/dgunning/edgartools) (MIT) by Dwight Gunning, which reads company filings from the SEC's EDGAR system for the Search tab's deeper financials, the Value tab's ratios and, without OpenBB, the Insiders tab. It is optional: `run.py` installs it from PyPI on your computer, no copy is in this repository, and it only runs once you save your own SEC identity in Settings.
 - [NautilusTrader](https://github.com/nautechsystems/nautilus_trader) (LGPL-3.0) by Nautech Systems, behind Markets → Bot → NautilusTrader. Optional and installed by `run.py` the same way; DoomDerp calls it and includes none of its code.
+- [Television](https://github.com/telepath-computer/television) (MIT) by Telepath, the agent-facing display that DoomDerp can send its screens to. Optional, not bundled: `run.py` installs it from npm into this folder when Node.js is present.
 - [Hummingbot](https://github.com/hummingbot/hummingbot) (Apache 2.0) by the Hummingbot Foundation. Markets → Bot → Hummingbot shows how to install it and explains its quoting maths; DoomDerp does not bundle or control it.
 - Nasdaq's public stock screener for the list of US stocks.
 - OpenBB (above), which can be chosen as the price source. It is optional: `run.py` installs it from PyPI on your computer, no copy is in this repository, and its licence is in its own repository.

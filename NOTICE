@@ -16,4 +16,8 @@ Their notices are in static/notes/vendor/LICENSES.txt.
 Geist fonts (static/fonts/): Copyright (c) 2023 Vercel, in collaboration with basement.studio. SIL Open Font License 1.1, see static/fonts/OFL.txt.
 
 The Bot market (scanner/quant.py, scanner/bots.py, docs/bot-notes/) follows the structure and numbering of the "Quant Math" reference
-by Khairallah AL-Awady at OpenVibes (https://openvibes.si/quant-math). No text or code from that page is included.
+by Khairallah AL-Awady (https://x.com/eng_khairallah1) at OpenVibes (https://openvibes.si/quant-math). No text or code from that page is included.
+
+Television (https://github.com/telepath-computer/television), MIT License, (c) Telepath (Unternet PBC).
+DoomDerp's Television tab shows Television's own interface and calls its tv command; none of its code is included here.
+run.py installs it from npm into node_modules/ on your computer when Node.js is present.

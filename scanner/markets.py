@@ -32,9 +32,9 @@ import requests
 from . import sources
 from .ratelimit import RateLimited
 
-ALL_TABS = ["notes", "screens", "market", "calendar", "insiders", "value", "credit", "options", "vol", "portfolio", "obb", "search"]      # backtests live in the Bot market
-BASIC_TABS = ["notes", "screens", "market", "calendar", "portfolio", "obb", "search"]
-STOCK_TABS = ["notes", "screens", "market", "calendar", "value", "vol", "portfolio", "obb", "search"]      # another stock exchange: no US-only tabs
+ALL_TABS = ["notes", "screens", "market", "calendar", "insiders", "value", "credit", "options", "vol", "portfolio", "obb", "tv", "search"]      # backtests live in the Bot market
+BASIC_TABS = ["notes", "screens", "market", "calendar", "portfolio", "obb", "tv", "search"]
+STOCK_TABS = ["notes", "screens", "market", "calendar", "value", "vol", "portfolio", "obb", "tv", "search"]      # another stock exchange: no US-only tabs
 
 # Large companies of each exchange, typed in by hand (ticker, name, group): a symbol Yahoo no longer lists is simply skipped. Update them as indexes change.
 UK_STOCKS = [('AZN', 'AstraZeneca', 'Health Care'), ('SHEL', 'Shell', 'Energy'), ('HSBA', 'HSBC', 'Banks'), ('ULVR', 'Unilever', 'Consumer Staples'),
@@ -185,7 +185,7 @@ MARKETS = {
     "forex": {"name": "Forex", "tabs": BASIC_TABS, "source": "Yahoo Finance", "unit": "units", "symbols": FOREX,
               "bench": [["DX-Y.NYB", "US Dollar Index"], ["EURUSD=X", "EUR/USD"], ["USDJPY=X", "USD/JPY"]]},
     # Not a market of its own: rule-based bots that run on the price caches of the markets above (scanner/bots.py).
-    "bot": {"name": "Bot", "bot": True, "tabs": ["notes", "bscreens", "bbacktest", "bdeploy", "bnautilus", "bhumming"], "source": "the price caches of your other markets", "unit": "units",
+    "bot": {"name": "Bot", "bot": True, "tabs": ["notes", "bscreens", "bbacktest", "bdeploy", "bnautilus", "bhumming", "tv"], "source": "the price caches of your other markets", "unit": "units",
             "bench": [["SPY", "S&P 500 (SPY)"]], "symbols": []},
     # Two more stock exchanges, as Yahoo lists them (.L London, .NS India). Edit the lists at the top of this file: UK_STOCKS, INDIA_STOCKS.
     "uk": {"name": "UK Stock Market (FTSE)", "stocks": True, "tabs": STOCK_TABS, "source": "Yahoo Finance", "unit": "units", "vix": None,

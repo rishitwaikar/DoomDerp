@@ -11,3 +11,7 @@ __pycache__/
 .env
 # notes of the other markets (vault-crypto/, ...)
 vault-*/
+# Television's server, installed by run.py into this folder
+node_modules/
+package.json
+package-lock.json

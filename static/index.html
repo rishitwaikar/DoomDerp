@@ -56,6 +56,7 @@ window.addEventListener("error", function (e) {
 <div id="demoBar" class="warnbox" hidden style="margin:0;display:none;align-items:center;gap:12px;flex-wrap:wrap"><span id="demoText"><b>Demo data.</b> These companies and prices are made up so you can try every tab right away.</span><button class="btn primary sm" id="btnGoLive" title="Switches to Yahoo Finance and downloads about 2 years of daily prices for every US stock. Takes 15 to 30 minutes, once; the app stays usable meanwhile.">Load the real market</button><button class="btn sm" id="btnGoQuick" title="Switches to Yahoo Finance but downloads only the 200 largest companies (a minute or two): enough to test with real data. Run Full scan later for everything.">Quick test: 200 largest</button><span class="muted" id="demoMsg"></span></div>
 
 <nav class="tabs" role="tablist">
+  <button role="tab" data-tab="tv" title="Television: a display your AI agent can put documents, tables and pages on, with a chat box">Television</button>
   <button data-tab="notes" data-href="/notes" title="Notes: your Markdown notes as a 3D graph, with an AI assistant (hide in Settings)">Notes</button>
   <button role="tab" data-tab="screens" class="active">Screens</button>
   <button role="tab" data-tab="market">Market</button>
@@ -96,6 +97,7 @@ window.addEventListener("error", function (e) {
       <div class="tbtns">
         <button class="btn sm" id="btnCopy" title="Copy tickers as a comma list">Copy tickers</button>
         <button class="btn sm" id="btnCsv">Export CSV</button>
+        <button class="btn sm" id="btnTv" title="Put the rows shown here on Television as a snapshot (Settings > Television)">Send to Television</button>
       </div>
     </div>
     <div class="tablewrap"><table class="grid" id="tblScreens"></table></div>
@@ -132,6 +134,23 @@ window.addEventListener("error", function (e) {
   <section id="tab-bdeploy" class="tab"><div id="bdOut"></div></section>
   <section id="tab-bnautilus" class="tab"><div id="bnOut"></div></section>
   <section id="tab-bhumming" class="tab"><div id="bhOut"></div></section>
+
+  <!-- ================= TELEVISION (static/tv.js, scanner/television.py) ================= -->
+  <section id="tab-tv" class="tab">
+    <div class="card" id="tvOff"></div>
+    <div id="tvWrap" hidden>
+      <iframe id="tvFrame" title="Television" style="width:100%;height:calc(100vh - 330px);min-height:420px;border:1px solid var(--line);border-radius:10px;background:#000"></iframe>
+      <div class="card" style="margin-top:10px">
+        <div id="tvLog" hidden style="max-height:180px;overflow:auto;margin-bottom:8px;font-size:13px"></div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <input type="text" id="tvQ" placeholder="Ask the assistant; the answer goes on Television…" autocomplete="off" style="flex:1;min-width:260px">
+          <label class="chk"><input type="checkbox" id="tvNotes" checked> Notes</label><label class="chk"><input type="checkbox" id="tvScan"> Scanner</label><label class="chk"><input type="checkbox" id="tvWeb"> Internet</label>
+          <label class="chk" title="Save each answer as a document on the DoomDerp channel"><input type="checkbox" id="tvPut" checked> Put on Television</label>
+          <button class="btn primary" id="tvAsk">Ask</button></div>
+        <p class="hint" style="max-width:none"><a id="tvOpen" href="#" target="_blank" rel="noopener">Open Television in its own tab</a> if the frame above stays empty (some browsers and privacy tools block one local page inside another). This is DoomDerp's own assistant (the AI provider and key from Settings), with the same three switches as the Notes chat. It can read your notes and the scan; it cannot click inside Television. An agent of your own (Claude Code, Codex and others) can drive Television directly once its skill is installed: <code>node_modules/.bin/tv skills install &lt;your agent's skills folder&gt;</code>.</p>
+      </div>
+    </div>
+  </section>
 
   <!-- ================= VOLATILITY (static/vol.js; the numbers come from scanner/options.py) ================= -->
   <section id="tab-vol" class="tab">
@@ -275,6 +294,7 @@ window.addEventListener("error", function (e) {
         <h3>Tabs</h3>
         <p class="hint">Optional tabs: untick one to hide it.</p>
         <span id="s_tabs" style="display:flex;flex-direction:column;gap:6px;margin-top:6px">
+          <label class="chk"><input type="checkbox" data-tab="tv"> <b>Television</b>: Television's interface with a chat box (optional program)</label>
           <label class="chk"><input type="checkbox" data-tab="notes"> <b>Notes</b>: your Markdown notes as a 3D graph, with an AI assistant</label>
           <label class="chk"><input type="checkbox" data-tab="calendar"> <b>Calendar</b>: earnings and economic events</label>
           <label class="chk"><input type="checkbox" data-tab="insiders"> <b>Insiders</b>: insider trades (example data; real with OpenBB as the data source)</label>
@@ -299,6 +319,13 @@ window.addEventListener("error", function (e) {
         <button class="btn primary" id="btnSrcSave">Save</button> <button class="btn ghost" id="btnFredClear">Remove FRED key</button> <span id="srcMsg" class="muted"></span>
         <p class="hint">Optional. <a href="https://github.com/openbq-org/OpenBB" target="_blank" rel="noopener">OpenBB</a> is a separate open-source package that reaches many data providers through one interface. <code>python3 run.py</code> installs it on the first run; then pick it here. The FRED key above is all the Credit gauges need; keys for other providers go in OpenBB's own <code>~/.openbb_platform/user_settings.json</code>. It then supplies the daily price history for scans, charts and backtests, the <b>Credit</b> gauges (FRED; needs a free FRED API key in that file) and the <b>Insiders</b> tab (company filings; no key). Tick those two tabs under Tabs to see them. The stock list, fundamentals, options and Search still come from Yahoo; crypto keeps using Binance. Details: docs/SETUP.md.</p>
         <p class="hint"><b>SEC filings.</b> With an SEC identity saved above, the Search tab on the US market reads 8 to 12 quarters and 5 years of financials from each company's own filings, and the Value tab works out P/E, P/B, margin and free-cash-flow yield from them, through <a href="https://github.com/dgunning/edgartools" target="_blank" rel="noopener">edgartools</a> (open source, MIT, by Dwight Gunning; <code>python3 run.py</code> installs it). Your computer downloads them from sec.gov under your name; this app ships no SEC data. Without it, both use Yahoo.</p>
+      </div>
+      <div class="card"><h3>Television <span class="muted" id="tvState"></span></h3>
+        <div class="form"><button class="btn primary" id="btnTvPower">Start Television</button>
+          <label class="chk"><input type="checkbox" id="tvAuto"> Start it together with DoomDerp</label></div>
+        <div class="form" id="tvLinkRow" hidden><label style="flex:1" title="Paste this into the Television app's connect screen, or open it in a browser. It contains the access token: do not share it.">Connect link<input type="text" id="tvLink" readonly style="width:100%"></label><button class="btn sm" id="btnTvCopy">Copy</button></div>
+        <button class="btn" id="btnTvLive">Put DoomDerp on Television (live)</button> <button class="btn" id="btnTvScreen">Send the current screen (snapshot)</button> <span id="tvMsg" class="muted"></span>
+        <p class="hint">Optional. <a href="https://github.com/telepath-computer/television" target="_blank" rel="noopener">Television</a> by Telepath (open source, MIT) is a display that your own AI agent can put documents, tables and pages on. With it installed, DoomDerp keeps a channel called <b>DoomDerp</b> there. <b>Live</b> shows this app by its local address: that needs Television's Mac app, because its browser version cannot show other web pages. <b>Snapshot</b> writes the rows now shown in Screens to an HTML file in <code>data/</code> and registers it, so your agent can read it, annotate it or build on it; it works in both. <code>python3 run.py</code> installs Television's server into this folder's <code>node_modules/</code> when Node.js 22.12 or newer is on this computer; nothing is installed system-wide or as a background service. The server runs only while you start it here (or tick the box), stops when DoomDerp quits, and keeps its channels and token in <code>data/television/</code>. To watch it, paste the connect link into Television's Mac app or open it in a browser. Television sends anonymous usage statistics to its makers by default; <code>node_modules/.bin/tv --home data/television telemetry disable</code> turns that off.</p>
       </div>
       <div class="card">
         <h3>Yahoo request speed</h3>
@@ -381,5 +408,6 @@ window.addEventListener("error", function (e) {
 <script src="/static/value.js"></script>
 <script src="/static/obb.js"></script>
 <script src="/static/vol.js"></script>
+<script src="/static/tv.js"></script>
 </body>
 </html>

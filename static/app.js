@@ -68,10 +68,11 @@ function showTab(t) {
   if (t === "value") window.VALUE?.show();
   if (t === "obb") window.OBBTAB?.show();
   if (t === "vol") window.VOLTAB?.show();
+  if (t === "tv") window.TVTAB?.show();
   if (t === "credit") loadCredit();
   if (t === "portfolio") loadPortfolio();
   if (t === "calendar" && !CALDATA) loadCalendar();
-  if (MKT.bot && t !== "settings") window.BOT?.show(t);          // Bot market tabs (bot.js)
+  if (MKT.bot && t !== "settings" && t !== "tv") window.BOT?.show(t);          // Bot market tabs (bot.js)
 }
 window.showTab = showTab;
 
@@ -186,6 +187,31 @@ $("#btnCopy").onclick = async () => {
   const s = S.filtered.slice(0, 500).map(r => r.t).join(",");
   try { await navigator.clipboard.writeText(s); toast(`Copied ${Math.min(500, S.filtered.length)} tickers`); } catch { prompt("Copy these tickers:", s); }
 };
+async function sendTv(what, msg) {                     // Television (scanner/television.py): the live app, or the rows on screen as a snapshot
+  const r = await api("/api/television", what === "live" ? {what} : {what, tickers: S.filtered.slice(0, 100).map(x => x.t)}).catch(e => ({error: String(e)}));
+  const text = r.error || (r.created ? "On Television now, in the DoomDerp channel." : "Updated on Television.");
+  if (msg) msg.innerHTML = r.error ? `<span class="neg">${esc(text)}</span>` : esc(text); else toast(text, r.error ? 7000 : 3000);
+}
+$("#btnTv").onclick = () => sendTv("screen");
+$("#btnTvLive").onclick = () => sendTv("live", $("#tvMsg"));
+$("#btnTvScreen").onclick = () => sendTv("screen", $("#tvMsg"));
+async function tvState() {                             // the Screens button only appears while Television is running
+  const t = await api("/api/television").catch(() => ({}));
+  $("#btnTv").hidden = !t.healthy;
+  $("#tvState").textContent = t.healthy ? "· running" + (t.ours ? "" : " (not started by DoomDerp)") : t.installed ? "· installed, not running" + (t.error ? " (" + t.error + ")" : "") : "· not installed: needs Node.js 22.12+, then python3 run.py";
+  $("#btnTvLive").disabled = $("#btnTvScreen").disabled = !t.healthy;
+  $("#btnTvPower").disabled = !t.installed || (t.healthy && !t.ours); $("#btnTvPower").textContent = t.healthy ? "Stop Television" : "Start Television"; $("#btnTvPower").dataset.on = t.healthy ? "1" : "";
+  $("#tvAuto").checked = !!t.autostart; $("#tvAuto").disabled = !t.installed;
+  $("#tvLinkRow").hidden = !t.link; $("#tvLink").value = t.link || "";
+}
+$("#btnTvPower").onclick = async e => {
+  const stop = !!e.target.dataset.on; e.target.disabled = true; $("#tvMsg").textContent = stop ? "Stopping…" : "Starting… (up to 15 seconds)";
+  const r = await api("/api/television", {what: stop ? "stop" : "start"}).catch(x => ({error: String(x)}));
+  $("#tvMsg").innerHTML = r.error ? `<span class="neg">${esc(r.error)}</span>` : ""; await new Promise(ok => setTimeout(ok, stop ? 800 : 0)); tvState();
+};
+$("#tvAuto").onchange = e => api("/api/television", {what: "autostart", on: e.target.checked});
+$("#btnTvCopy").onclick = async () => { try { await navigator.clipboard.writeText($("#tvLink").value); toast("Connect link copied"); } catch { $("#tvLink").select(); } };
+tvState();
 $("#btnCsv").onclick = () => {
   const cols = ["t", "name", "industry", "sector", "rank", ...RANKS.map(r => "r_" + r[0]), "price", "chg", "w1", "m1", "m3", "m6", "y1", "mom", "dvol_m", "mcap_b", "from_high"];
   const lines = [cols.concat("stage").join(",")].concat(S.filtered.map(r => cols.map(c => r[c]).concat(r.st?.stage).map(v => {
@@ -552,7 +578,7 @@ function renderResearch() {
     (e.history || []).map(x => `<tr><td class="l">${esc(String(x.quarter || "").slice(0, 10))}</td><td>${num(x.epsEstimate, 2)}</td><td>${num(x.epsActual, 2)}</td><td>${pc(x.surprisePercent)}</td></tr>`)) +
     `<b style="display:block;margin-top:10px">Forward estimates</b>` + tbl([["Period", "l"], ["EPS avg"], ["EPS growth"], ["Revenue avg"], ["Revenue growth"], ["Analysts"]],
     (e.eps || []).map(x => { const r = (e.revenue || []).find(y => y.period === x.period) || {}; return `<tr><td class="l">${esc(x.period)}</td><td>${num(x.avg, 2)}</td><td>${pc(x.growth)}</td><td>${big(r.avg)}</td><td>${pc(r.growth)}</td><td>${x.numberOfAnalysts ?? "–"}</td></tr>`; })));
-  h += sec("Headlines", "catalysts", (d.catalysts || []).length ? `<ul class="checks">${d.catalysts.slice(0, 25).map(n => `<li><span class="muted" style="min-width:86px">${esc(n.date || "")}</span><span>${n.url ? `<a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.title)}</a>` : esc(n.title)} <span class="muted">${esc(n.source || "")}</span> ${(n.tags || []).map(t => `<span class="tag">${esc(t)}</span>`).join(" ")}</span></li>`).join("")}</ul>` : `<p class="muted">Nothing returned.</p>`);
+  h += sec("Headlines", "catalysts", (d.catalysts || []).length ? `<ul class="checks">${d.catalysts.slice(0, 25).map(n => `<li><span class="muted" style="min-width:86px">${esc(n.date || "")}</span><span>${/^https?:\/\//i.test(n.url || "") ? `<a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.title)}</a>` : esc(n.title)} <span class="muted">${esc(n.source || "")}</span> ${(n.tags || []).map(t => `<span class="tag">${esc(t)}</span>`).join(" ")}</span></li>`).join("")}</ul>` : `<p class="muted">Nothing returned.</p>`);
   h += sec("Ownership and short interest", "ownership", `<div class="kv"><span>Short % of float</span><span>${pc(o.short_pct_float)}</span><span>Days to cover</span><span>${num(o.short_ratio, 1)}</span>
     <span>Shares short</span><span>${big(o.shares_short)} <span class="muted">(prior month ${big(o.shares_short_prior)})</span></span><span>Float</span><span>${big(o.float)}</span>
     <span>Institutions own</span><span>${pc(o.inst_pct)}</span><span>Insiders own</span><span>${pc(o.insider_pct)}</span></div>

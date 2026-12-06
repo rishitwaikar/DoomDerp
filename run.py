@@ -8,6 +8,7 @@ Extra arguments go to app.py (for example: python3 run.py --check).
 """
 import hashlib
 import os
+import shutil
 import subprocess
 import sys
 import venv
@@ -28,6 +29,26 @@ def changed(req, stamp):
     with open(req, "rb") as f:
         want = hashlib.sha256(f.read()).hexdigest()
     return None if os.path.exists(stamp) and open(stamp).read().strip() == want else want
+
+
+def television():
+    """Optional: Television's server (an npm package) into this folder's node_modules/, never system-wide. Tried once per version below."""
+    want, stamp = "@telepath-computer/television@latest v1", os.path.join(VENV, ".tv_hash")
+    npm, node = shutil.which("npm"), shutil.which("node")
+    if (os.path.exists(stamp) and open(stamp).read().strip() == want) or not (npm and node):
+        return                                       # no Node.js: nothing to say, Settings > Television explains
+    try:
+        ver = tuple(int(x) for x in subprocess.check_output([node, "--version"], text=True).strip().lstrip("v").split(".")[:2])
+        if ver < (22, 12):
+            print(f"Skipping Television: it needs Node.js 22.12 or newer (this is {ver[0]}.{ver[1]}).", flush=True)
+        else:
+            print("Installing Television into this folder (node_modules/)...", flush=True)
+            subprocess.check_call([npm, "install", "--prefix", HERE, "--no-save", "--no-fund", "--no-audit", "--loglevel=error", "@telepath-computer/television@latest"])
+            print("Television is ready: Settings > Television.", flush=True)
+    except (subprocess.CalledProcessError, OSError, ValueError):
+        print(f"Television could not be installed; the app works without it.\nTo try again later: delete {stamp} and run this again.", flush=True)
+    with open(stamp, "w") as f:
+        f.write(want)
 
 
 def extras():
@@ -65,6 +86,7 @@ def main():
             f.write(want)
     if "--check" not in sys.argv:
         extras()
+        television()
     app = subprocess.Popen([PY, os.path.join(HERE, "app.py")] + sys.argv[1:])
     while True:
         try:

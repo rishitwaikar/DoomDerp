@@ -35,6 +35,7 @@ DEFAULT_SETTINGS = {
     "profile": "balanced",
     "data_source": "yahoo",        # Settings > Price source: yahoo | openbb (optional package; scanner/sources.py use_openbb)
     "openbb_provider": "yfinance",
+    "tv_autostart": False,         # Settings > Television: start its server together with this app
     "edgar_identity": "",          # "Your Name you@example.com": the SEC asks every automated reader for it (scanner/filings.py). Stays in data/settings.json
     "fred_api_key": "",            # your free FRED key for the Credit gauges (used through OpenBB); never sent back to the browser
     "min_price": 3.0,
