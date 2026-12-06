@@ -186,6 +186,8 @@ provider's terms of service. Nothing here is investment advice.
 
 - [Claude](https://claude.com) (Anthropic), pair programmer
 
+Donations (ETH or any ERC-20 token): `0xdBE933EB25EC9708f08e3B5c0a92B5F4b1e7671f`
+
 ## License and attribution
 
 Apache License 2.0, see [LICENSE](LICENSE).
