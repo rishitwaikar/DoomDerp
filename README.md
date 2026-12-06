@@ -1,5 +1,7 @@
 # DoomDerp
 
+> **Support DoomDerp:** donations in ETH or any ERC-20 token to `0xdBE933EB25EC9708f08e3B5c0a92B5F4b1e7671f`
+
 **An open-source market terminal that runs on your own computer.** Seven markets, rule-based bots with an honest
 backtest scorecard, an options designer, a 3D volatility surface, value analysis, a notes graph with an AI assistant,
 and about 1,100 data commands from some twenty public sources through OpenBB. It opens in your browser, uses free data,
@@ -286,9 +288,6 @@ provider's terms of service. Nothing here is investment advice.
 ## Contributors
 
 - [Claude](https://claude.com) (Anthropic), pair programmer
-
-Donations (ETH or any ERC-20 token): `0xdBE933EB25EC9708f08e3B5c0a92B5F4b1e7671f`
-
 ## License and attribution
 
 Apache License 2.0, see [LICENSE](LICENSE).
