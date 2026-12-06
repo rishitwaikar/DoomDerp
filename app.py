@@ -32,6 +32,12 @@ def quit_now(*_):
 
 import signal  # noqa: E402
 signal.signal(signal.SIGINT, quit_now)
+try:                                                 # macOS allows only 256 open files by default: too few once OpenBB and the option chains are busy
+    import resource
+    _soft, _hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    resource.setrlimit(resource.RLIMIT_NOFILE, (min(4096, _hard) if _hard != resource.RLIM_INFINITY else 4096, _hard))
+except Exception:  # noqa: Windows has no such limit to raise; a refusal is not fatal
+    pass
 try:                                                 # a python.org install on macOS has no root certificates until you run its "Install Certificates"
     import certifi                                   # command, and every HTTPS call then fails; certifi's bundle (it comes with requests) always works
     os.environ.setdefault("SSL_CERT_FILE", certifi.where())
@@ -180,7 +186,10 @@ def restart(drop=()):
     """Start the app again in half a second (the reply goes out first), without the environment variables in `drop`."""
     env = {k: v for k, v in os.environ.items() if k not in drop}
     env["NO_BROWSER"] = "1"                            # the page is already open
-    threading.Timer(0.5, lambda: os.execve(sys.executable, [sys.executable, os.path.abspath(__file__)] + sys.argv[1:], env)).start()
+    def again():
+        os.closerange(3, 4096)                       # sockets and cache files the libraries opened would otherwise pile up in the new copy, restart after restart
+        os.execve(sys.executable, [sys.executable, os.path.abspath(__file__)] + sys.argv[1:], env)
+    threading.Timer(0.5, again).start()
 
 
 def no_nan(x):
