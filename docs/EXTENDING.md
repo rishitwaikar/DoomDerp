@@ -56,11 +56,12 @@ whole account behaves like), a what-if table and hedge ideas. The maths is in `s
 `analyse(items, closes)` and `hedge_plan()`. Positions are typed in by hand and saved to `data/portfolio.json` as
 
 ```json
-[{"und": "AAPL", "kind": "stock", "qty": 100},
- {"und": "SPY", "kind": "put", "qty": -2, "strike": 540, "exp": "2027-03-19"}]
+[{"und": "AAPL", "kind": "stock", "qty": 100, "avg": 182.50, "opened": "2026-09-14"},
+ {"und": "SPY", "kind": "put", "qty": -2, "avg": 6.10, "strike": 540, "exp": "2027-03-19"}]
 ```
 
-`kind` is `stock`, `call` or `put`; `qty` is shares or contracts, negative when short. `Host.portfolio()` in `app.py`
+`kind` is `stock`, `call` or `put`; `qty` is shares or contracts, negative when short (or send a positive `qty` with
+`"side": "short"`). `avg` (entry price per share) and `opened` (entry date) are optional and drive the profit-and-loss columns. `Host.portfolio()` in `app.py`
 loads that file, validates it with `portfolio.clean()` and calls `analyse()`.
 
 **To pull positions from your broker instead:**

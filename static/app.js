@@ -533,32 +533,37 @@ let PF = null, PFE = null;
 async function loadPortfolio() { if (!PF) pfShow(await api("/api/portfolio")); }
 function pfShow(d) {
   PF = d;
-  if (!PFE) PFE = (d.positions || []).map(p => ({und: p.und, kind: p.kind, qty: p.qty, strike: p.strike ?? "", exp: p.exp ?? ""}));
+  if (!PFE) PFE = (d.positions || []).map(p => ({und: p.und, kind: p.kind, side: p.qty < 0 ? "short" : "long", qty: Math.abs(p.qty), avg: p.avg ?? "", opened: p.opened ?? "", strike: p.strike ?? "", exp: p.exp ?? ""}));
   pfEdit();
   const t = d.totals;
   $("#pfMsg").innerHTML = d.error ? `<span class="neg">${esc(d.error)}</span>` : "";
   if (!t || !(d.positions || []).length) { $("#pfStats").innerHTML = `<div class="muted">Add your positions above and press Save.</div>`; ["#pfWhatif", "#pfHedges", "#pfTable"].forEach(q => $(q).innerHTML = ""); return; }
   $("#pfStats").innerHTML = stat("Acts like", `${t.bwd > 0 ? "+" : ""}${num(t.bwd, 0)} SPY shares`, "beta-weighted delta", t.bwd > 0 ? "--good" : t.bwd < 0 ? "--bad" : null) +
-    stat("Market exposure", usd0(t.bwd_dollars), `SPY at $${num(t.spy, 2)}`) + stat("Positions' value", usd0(t.value), `${d.positions.length} positions`) + stat("Time decay", usd0(t.theta) + " / day", "options only, estimated");
+    stat("Market exposure", usd0(t.bwd_dollars), `SPY at $${num(t.spy, 2)}`) + stat("Positions' value", usd0(t.value), `${d.positions.length} positions`) + (t.pl == null ? "" : stat("Open profit / loss", `${t.pl >= 0 ? "+" : ""}${usd0(t.pl)}`, "positions with an entry price", t.pl >= 0 ? "--good" : "--bad")) + stat("Time decay", usd0(t.theta) + " / day", "options only, estimated");
   $("#pfWhatif").innerHTML = `<div class="kv">${d.whatif.map(w => `<span>Market ${w.move > 0 ? "+" : ""}${w.move}%</span><span class="${w.pl >= 0 ? "pos" : "neg"}">${w.pl >= 0 ? "+" : ""}${usd0(w.pl)}</span>`).join("")}</div>`;
   $("#pfHedges").innerHTML = d.hedges.map(h => `<div style="margin-bottom:10px"><b>${esc(h.title)}</b>${h.cost ? ` <span class="tag">≈ ${usd0(h.cost)}</span>` : ""}<div class="muted">${esc(h.detail)}</div></div>`).join("");
-  $("#pfTable").innerHTML = `<thead><tr><th class="l">Position</th><th>Quantity</th><th>Price</th><th>Beta</th><th>Delta</th><th>Delta (shares)</th><th>Acts like (SPY shares)</th><th>Value</th><th>Days left</th></tr></thead><tbody>` +
-    d.positions.map(p => p.error ? `<tr><td class="l">${esc(p.und)}</td><td colspan="8" class="l neg">${esc(p.error)}</td></tr>` :
-      `<tr><td class="l"><span class="tk">${esc(p.label)}</span></td><td>${num(p.qty, 0)}</td><td>${num(p.price, 2)}</td><td>${num(p.beta, 2)}</td><td>${p.delta != null ? num(p.delta, 2) : "1.00"}</td><td>${num(p.delta_sh, 0)}</td><td><b>${num(p.bwd, 1)}</b></td><td>${usd0(p.value)}</td><td>${p.dte ?? "–"}</td></tr>`).join("") + "</tbody>";
+  $("#pfTable").innerHTML = `<thead><tr><th class="l">Position</th><th class="l">Side</th><th>Quantity</th><th>Entry</th><th>Price</th><th>Profit / loss</th><th class="l">Opened</th><th>Beta</th><th>Delta</th><th>Delta (shares)</th><th>Acts like (SPY shares)</th><th>Value</th><th>Days left</th></tr></thead><tbody>` +
+    d.positions.map(p => p.error ? `<tr><td class="l">${esc(p.und)}</td><td colspan="12" class="l neg">${esc(p.error)}</td></tr>` :
+      `<tr><td class="l"><span class="tk">${esc(p.label)}</span></td><td class="l">${badge(p.qty < 0 ? "Short" : "Long", p.qty < 0 ? "r" : "g")}</td><td>${num(Math.abs(p.qty), 0)}</td><td>${p.avg != null ? num(p.avg, 2) : "–"}</td><td>${num(p.est ?? p.price, 2)}</td>
+       <td>${p.pl == null ? "–" : `<span class="${p.pl >= 0 ? "pos" : "neg"}">${p.pl >= 0 ? "+" : ""}${usd0(p.pl)}</span> ${pct(p.pl_pct)}`}</td><td class="l">${p.opened ? `${esc(p.opened)} <span class="muted">${p.days_held}d</span>` : "–"}</td>
+       <td>${num(p.beta, 2)}</td><td>${p.delta != null ? num(p.delta, 2) : "1.00"}</td><td>${num(p.delta_sh, 0)}</td><td><b>${num(p.bwd, 1)}</b></td><td>${usd0(p.value)}</td><td>${p.dte ?? "–"}</td></tr>`).join("") + "</tbody>";
 }
 function pfEdit() {
-  $("#pfEdit").innerHTML = `<thead><tr><th class="l">Ticker</th><th class="l">Type</th><th class="l" title="Shares, or option contracts. Negative = short">Quantity</th><th class="l">Strike</th><th class="l">Expiration</th><th></th></tr></thead><tbody>` +
-    (PFE.map((p, i) => `<tr data-i="${i}"><td class="l"><input type="text" data-f="und" value="${esc(p.und)}" style="width:90px;text-transform:uppercase" placeholder="AAPL"></td>
-      <td class="l"><select data-f="kind">${["stock", "call", "put"].map(k => `<option${k === p.kind ? " selected" : ""}>${k}</option>`).join("")}</select></td>
-      <td class="l"><input type="number" data-f="qty" value="${esc(p.qty)}" step="1" style="width:90px"></td>
-      <td class="l"><input type="number" data-f="strike" value="${esc(p.strike)}" step="0.5" style="width:90px"${p.kind === "stock" ? " disabled" : ""}></td>
-      <td class="l"><input type="date" data-f="exp" value="${esc(p.exp)}"${p.kind === "stock" ? " disabled" : ""}></td>
-      <td><button class="btn sm ghost" data-f="rm" title="Remove">✕</button></td></tr>`).join("") || `<tr><td class="l muted" colspan="6">No positions yet.</td></tr>`) + "</tbody>";
+  $("#pfEdit").innerHTML = `<thead><tr><th class="l">Ticker</th><th class="l">Type</th><th class="l">Long / short</th><th class="l" title="Shares, or option contracts">Quantity</th><th class="l" title="What you paid or received per share (per option share for options). Optional: used for profit and loss">Entry price</th><th class="l" title="The day you opened it. Optional">Entry date</th><th class="l">Strike</th><th class="l">Expiration</th><th></th></tr></thead><tbody>` +
+    (PFE.map((p, i) => `<tr data-i="${i}"><td class="l"><input type="text" data-f="und" value="${esc(p.und)}" style="width:90px;text-transform:uppercase" placeholder="AAPL" aria-label="Ticker"></td>
+      <td class="l"><select data-f="kind" aria-label="Type">${["stock", "call", "put"].map(k => `<option${k === p.kind ? " selected" : ""}>${k}</option>`).join("")}</select></td>
+      <td class="l"><select data-f="side" aria-label="Long or short">${["long", "short"].map(k => `<option${k === p.side ? " selected" : ""}>${k}</option>`).join("")}</select></td>
+      <td class="l"><input type="number" data-f="qty" value="${esc(p.qty)}" min="0" step="1" style="width:90px" aria-label="Quantity"></td>
+      <td class="l"><input type="number" data-f="avg" value="${esc(p.avg)}" min="0" step="0.01" style="width:100px" aria-label="Entry price"></td>
+      <td class="l"><input type="date" data-f="opened" value="${esc(p.opened)}" aria-label="Entry date"></td>
+      <td class="l"><input type="number" data-f="strike" value="${esc(p.strike)}" step="0.5" style="width:90px" aria-label="Strike"${p.kind === "stock" ? " disabled" : ""}></td>
+      <td class="l"><input type="date" data-f="exp" value="${esc(p.exp)}" aria-label="Expiration"${p.kind === "stock" ? " disabled" : ""}></td>
+      <td><button class="btn sm ghost" data-f="rm" title="Remove">✕</button></td></tr>`).join("") || `<tr><td class="l muted" colspan="9">No positions yet.</td></tr>`) + "</tbody>";
   $$("#pfEdit [data-f]").forEach(el => { const i = +el.closest("tr").dataset.i, f = el.dataset.f;
     if (f === "rm") el.onclick = () => { PFE.splice(i, 1); pfEdit(); };
     else el.onchange = () => { PFE[i][f] = el.value; if (f === "kind") pfEdit(); }; });
 }
-$("#pfAdd").onclick = () => { PFE = PFE || []; PFE.push({und: "", kind: "stock", qty: 100, strike: "", exp: ""}); pfEdit(); };
+$("#pfAdd").onclick = () => { PFE = PFE || []; PFE.push({und: "", kind: "stock", side: "long", qty: 100, avg: "", opened: "", strike: "", exp: ""}); pfEdit(); };
 $("#pfSave").onclick = async () => { $("#pfMsg").textContent = "Calculating…"; const d = await api("/api/portfolio", {positions: PFE || []}); PFE = null; pfShow(d); toast("Portfolio saved"); };
 
 // ------------------------------------------------------------------ events calendar

@@ -71,7 +71,8 @@ def _money(x, sign=False):
 
 
 def clean(items):
-    """Validate positions typed in the browser: [{"und", "kind": stock|call|put, "qty", "strike", "exp"}]."""
+    """Validate positions typed in the browser: [{"und", "kind": stock|call|put, "qty", "side": long|short,
+    "avg" (entry price), "opened" (entry date), "strike", "exp"}]. A negative qty also means short."""
     out = []
     for p in (items or [])[:200]:
         try:
@@ -80,7 +81,15 @@ def clean(items):
             qty = float(p.get("qty") or 0)
             if not und or not qty or not math.isfinite(qty):
                 continue
+            if p.get("side") in ("long", "short"):       # the editor sends a positive quantity plus a side
+                qty = -abs(qty) if p["side"] == "short" else abs(qty)
             row = {"und": und, "kind": kind, "qty": qty}
+            if p.get("avg") not in (None, ""):           # entry price per share (or per option share), optional
+                avg = float(p["avg"])
+                if avg > 0 and math.isfinite(avg):
+                    row["avg"] = avg
+            if p.get("opened"):                          # entry date, optional
+                row["opened"] = date.fromisoformat(str(p["opened"])).isoformat()
             if kind != "stock":
                 row["strike"] = float(p["strike"])
                 row["exp"] = date.fromisoformat(str(p["exp"])).isoformat()
@@ -117,11 +126,18 @@ def analyse(items, closes):
                        label=f"{p['und']} {p['exp'][5:]} {p['strike']:g}{cp}")
         row.update(delta_sh=round(delta_sh, 1), theta=round(theta, 2), value=round(value),
                    bwd=round(delta_sh * S * b / spy, 1))               # in SPY shares
+        if "avg" in p:                               # open profit or loss against your entry price
+            now = S if p["kind"] == "stock" else row["est"]
+            row["pl"] = round((now - p["avg"]) * p["qty"] * (1 if p["kind"] == "stock" else 100))
+            row["pl_pct"] = round((now / p["avg"] - 1) * 100 * (1 if p["qty"] > 0 else -1), 1)
+        if "opened" in p:
+            row["days_held"] = (today - date.fromisoformat(p["opened"])).days
         pos.append(row)
     good = [p for p in pos if "bwd" in p]
     tot = {"bwd": round(sum(p["bwd"] for p in good), 1), "theta": round(sum(p["theta"] for p in good), 2),
            "value": round(sum(p["value"] for p in good)), "gross": round(sum(abs(p["value"]) for p in good)) or 1, "spy": round(spy, 2)}
     tot["bwd_dollars"] = round(tot["bwd"] * spy)
+    tot["pl"] = sum(p["pl"] for p in good if "pl" in p) if any("pl" in p for p in good) else None
     # what a market move would do, from the beta-weighted delta (a straight line: ignores gamma, so options curve away from it)
     whatif = [{"move": m, "pl": round(tot["bwd_dollars"] * m / 100)} for m in (-10, -5, -2, 2, 5)]
     return {"positions": pos, "totals": tot, "whatif": whatif,
@@ -187,4 +203,9 @@ if __name__ == "__main__":             # python -m scanner.portfolio : offline s
                 {"SPY": spy, "XX": twice})
     assert len(r["positions"]) == 3 and r["positions"][0]["bwd"] == 100.0 and r["totals"]["bwd"] > 100, r["totals"]
     assert r["hedges"][0]["side"] == "bearish" and r["whatif"][0]["pl"] < 0
+    c2 = clean([{"und": "XX", "kind": "stock", "qty": 10, "side": "short", "avg": "50", "opened": "2020-01-02"}, {"und": "XX", "qty": 5, "avg": -1}])
+    assert c2[0]["qty"] == -10 and c2[0]["avg"] == 50.0 and c2[0]["opened"] == "2020-01-02" and "avg" not in c2[1]
+    r2 = analyse(c2[:1], {"SPY": spy, "XX": twice})["positions"][0]
+    last = float(twice.iloc[-1])
+    assert r2["pl"] == round((last - 50) * -10) and (r2["pl_pct"] > 0) == (last < 50) and r2["days_held"] > 2000, r2      # a short gains when the price falls
     print("portfolio ok:", r["totals"])
