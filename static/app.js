@@ -21,8 +21,8 @@ const money = x => x == null ? "–" : x >= 1000 ? `$${num(x / 1000, 1)}B` : `$$
 const usd0 = v => v == null ? "–" : (v < 0 ? "−$" : "$") + num(Math.abs(v), 0);
 const badge = (txt, cls) => cls ? `<span class="badge ${cls}">${esc(txt)}</span>` : esc(txt);
 const store = {
-  get(k, d) { try { const v = localStorage.getItem("ss_" + k); return v ? JSON.parse(v) : d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem("ss_" + k, JSON.stringify(v)); } catch {} },
+  get(k, d) { try { const v = localStorage.getItem("ss2_" + k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("ss2_" + k, JSON.stringify(v)); } catch {} },
 };
 async function api(path, body) {
   const opt = body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)};
@@ -46,6 +46,10 @@ const S = {
   ranks: store.get("ranks", ["m3", "m6"]), sort: store.get("sort", ["rank", -1]),
   settings: null, status: null, selected: null, extra: {},
 };
+// saved browser state is untrusted input: fall back to defaults if it has the wrong shape
+if (!Array.isArray(S.ranks)) S.ranks = ["m3", "m6"];
+if (!Array.isArray(S.sort) || S.sort.length !== 2) S.sort = ["rank", -1];
+if (S.view !== "ranks" && S.view !== "stage") S.view = "ranks";
 
 // ------------------------------------------------------------------ tabs
 $$(".tabs button").forEach(b => b.onclick = () => b.dataset.href ? (location.href = b.dataset.href) : showTab(b.dataset.tab));
