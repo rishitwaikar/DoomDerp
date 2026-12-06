@@ -171,6 +171,41 @@ def scanner_context(question):
             + "\n\nStrongest by 3- and 6-month rank:\n" + "\n".join(map(line, top)))
 
 
+def named_symbols(question, limit=3):
+    """Scan rows the question is about: a ticker written in capitals or after a $, or a company called by the first word of its name."""
+    rows, q = {r["t"]: r for r in ENGINE.rows()}, str(question)
+    base = {t.split(".")[0]: t for t in rows}          # RELIANCE finds RELIANCE.NS
+    out = [base.get(w, w) for w in re.findall(r"\$?\b[A-Z][A-Z0-9.\-=]{0,11}\b", q) for w in [w.lstrip("$")] if w in rows or w in base]
+    words = set(re.findall(r"[a-z][a-z'&]{3,}", q.lower())) - {"stock", "stocks", "bank", "group", "india", "indian", "american", "national", "first", "united", "general", "international"}
+    out += [t for t, r in rows.items() if re.split(r"[\s,.]+", str(r.get("name") or "").lower())[0] in words]
+    return [rows[t] for t in dict.fromkeys(out)][:limit]
+
+
+def visual_cards(question):
+    """Television answers: cards drawn from the scanner for the symbols the question names, or the market's leaders when it names none."""
+    asked = named_symbols(question)
+    if not asked:
+        top = sorted((r for r in ENGINE.rows() if (r.get("dvol_m") or 0) >= 5 or not eng.STOCKS), key=lambda r: -((r.get("r_m3") or 0) + (r.get("r_m6") or 0)))
+        return [c for c in [television.market_card(top, markets.CUR["name"])] if c]
+    if eng.STOCKS:
+        try:
+            ENGINE.load_fundamentals([r["t"] for r in asked], limit=3)     # fills r["fund"]; cached three days
+        except Exception:  # noqa: rate limit or no connection: the card simply has no fundamentals
+            pass
+    cards = []
+    for r in asked:
+        df = ENGINE.prices.get(r["t"])
+        c = df["Close"].dropna().iloc[-252:] if df is not None else []
+        ins, note = None, ""
+        if US and "insiders" in markets.CUR["tabs"]:
+            if sources.MOCK:
+                ins, note = [x for x in insidersmod.demo(ENGINE.rows(), 400, r["t"]).get("corp", []) if x[0] == r["t"]], "· example trades (demo)"
+            elif sources.OPENBB or (filings.IDENTITY and filings.status()["installed"]):
+                ins, note = [x for x in INSIDERS.get([], 400, r["t"]).get("corp", [])][:200], "· last 400 days, from SEC filings"
+        cards.append(television.symbol_card(r, [float(x) for x in c], c.index[0].strftime("%Y-%m-%d") if len(c) else "", c.index[-1].strftime("%Y-%m-%d") if len(c) else "", ins, note))
+    return cards
+
+
 def public_settings():
     """Settings for the browser: secrets are reduced to "is one saved" and its last 4 characters."""
     s = eng.load_settings()
@@ -190,6 +225,8 @@ def public_settings():
 
 def restart(drop=()):
     """Start the app again in half a second (the reply goes out first), without the environment variables in `drop`."""
+    if AUTO_DEMO:                                    # we switched the demo on ourselves: the next copy must decide again, not inherit it
+        drop = tuple(drop) + ("SCANNER_MOCK",)
     env = {k: v for k, v in os.environ.items() if k not in drop}
     env["NO_BROWSER"] = "1"                            # the page is already open
     def again():
@@ -238,7 +275,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             d = json.loads(self.rfile.read(n))
             return d if isinstance(d, dict) else {}
-        except json.JSONDecodeError:
+        except (ValueError, RecursionError):       # not JSON, not text at all, or nested absurdly deep
             return {}
 
     def _local_only(self):
@@ -368,12 +405,15 @@ class Handler(BaseHTTPRequestHandler):
             return
         u = urlparse(self.path)
         b = self._body()
+        for k in ("id", "mode", "profile", "ai_provider", "what", "kind", "action", "data_source"):      # these are compared and looked up as text
+            if not isinstance(b.get(k), (str, type(None))):
+                b.pop(k)
+        if not isinstance(b.get("tickers"), (list, type(None))):
+            b.pop("tickers")
         try:
             if u.path == "/api/scan":
                 return self._send(200, {"started": ENGINE.start(b["mode"] if b.get("mode") in ("full", "quick") else "update")})
             if u.path == "/api/go_live":                       # the demo bar's "Load the real market": restart on real data
-                if not AUTO_DEMO:
-                    return self._send(200, {"error": "Demo mode was switched on with SCANNER_MOCK=1: start the app without it."})
                 os.makedirs(os.path.dirname(GO_LIVE), exist_ok=True)
                 open(GO_LIVE, "w").close()
                 restart(("SCANNER_MOCK",))
@@ -396,8 +436,11 @@ class Handler(BaseHTTPRequestHandler):
                 if b.get("profile") in PROFILES:
                     s["profile"] = b["profile"]
                 for k in ("min_price", "min_mcap_m", "enrich_top"):
-                    if b.get(k) not in (None, ""):
-                        s[k] = max(0.0, float(b[k]))
+                    try:
+                        if b.get(k) not in (None, "") and math.isfinite(float(b[k])):
+                            s[k] = max(0.0, float(b[k]))
+                    except (TypeError, ValueError):
+                        pass                           # not a number: keep the saved value
                 if b.get("data_source") in ("yahoo", "openbb"):
                     s["data_source"] = b["data_source"]
                 if re.fullmatch(r"[a-z_]{2,30}", str(b.get("openbb_provider") or "")):
@@ -493,7 +536,15 @@ class Handler(BaseHTTPRequestHandler):
                     if b.get("what") == "note":                    # the Television tab's chat box: an answer as a document
                         if not str(b.get("text") or "").strip():
                             return self._send(200, {"error": "Nothing to put on Television."})
-                        return self._send(200, television.send_note(str(b.get("title") or "Answer")[:120], str(b["text"])[:200000]))
+                        title = str(b.get("title") or "Answer")[:120]
+                        try:
+                            cards = visual_cards(title)
+                        except Exception:  # noqa: a chart that cannot be drawn must not lose the answer
+                            traceback.print_exc()
+                            cards = []
+                        return self._send(200, television.send_answer(title, str(b["text"])[:200000], cards, markets.public()["source"], sources.MOCK))
+                    if b.get("what") == "clear":
+                        return self._send(200, television.clear())
                     if b.get("what") == "live":
                         return self._send(200, television.put(f"DoomDerp · live ({markets.CUR['name']})", url=f"http://127.0.0.1:{PORT}/"))
                     by = {r["t"]: r for r in ENGINE.rows()}

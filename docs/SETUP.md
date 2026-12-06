@@ -6,7 +6,8 @@ exact file and function names, so a person or a coding assistant reading this fo
 ## Start here: let an AI assistant do the editing
 
 You do not have to make these changes by hand. **Point an AI coding assistant at this folder, wherever you installed
-it, and let it work inside the folder to tailor the app to your needs.**
+it, and let it work inside the folder to tailor the app to your needs.** With [Television](#15-television) running, the
+same assistant can also put its results on the Television tab.
 
 1. Open the project folder in an assistant that can read and edit files and run commands: Claude Code, Cursor,
    GitHub Copilot, Codex, or any similar tool. (In a terminal: `cd` into the folder and start the assistant there.)
@@ -610,3 +611,44 @@ need live exchange feeds or option data the bots do not have, so they are notes 
 are the open-source projects to look at for real execution and market making. Nothing here places an order.
 
 **Check it:** `python -m scanner.quant && python -m scanner.bots`, then run your bot in the Backtest tab on demo data.
+
+## 15. Television
+
+[Television](https://github.com/telepath-computer/television) (MIT, by Telepath) is a display for AI agents. DoomDerp
+runs it inside the **Television** tab and feeds it pages.
+
+**Set it up**
+
+1. Install [Node.js](https://nodejs.org) 22.12 or newer (`node --version`).
+2. Run `python3 run.py`. It installs the npm package `@telepath-computer/television` into this folder's `node_modules/`.
+   Nothing is installed system-wide. To retry a failed install, delete `.venv/.tv_hash` and run it again.
+3. Open the **Television** tab and press **Start Television** (or tick "Start it together with DoomDerp" in
+   Settings → Television). DoomDerp runs the server as its own child process and stops it on quit. Its home, with the
+   channels and the access token, is `data/television/`.
+4. To watch it elsewhere, copy the connect link from Settings → Television into Television's Mac app or a browser.
+
+If you installed Television yourself before (`npm install -g`, `tv serve --persist`), run `tv stop` first: two servers
+cannot share the port, and the error lands in `data/television/doomderp-server.log`.
+
+**What DoomDerp sends**
+
+- **Answers** from the tab's chat box, as HTML pages in `data/television/artifacts/`. `visual_cards()` in `app.py` picks
+  the symbols a question names (a ticker in capitals or after `$`, or the first word of a company's name) and
+  `symbol_card()` in `scanner/television.py` draws them from the scan: price line, return bars, metric tiles,
+  fundamentals and insider trades. Insider trades appear on the US market when OpenBB is the data source or an SEC
+  identity is saved; on demo data they are example trades and the page says so.
+- **Screens** snapshots, from the Send to Television button.
+- **The live app**, by its local address (Mac app only).
+
+**Change it**
+
+- Add a tile or a chart: edit `symbol_card()`. `tiles()`, `svg_line()` and `svg_bars()` are the building blocks, and
+  the page's colours are `PAGE_CSS` at the top of that section.
+- Another channel name: `CHANNEL` at the top of `scanner/television.py`.
+- Let your own agent write to it: `node_modules/.bin/tv --home data/television skills install <skills folder>`, then
+  ask the agent to use the television skill. It sees the same DoomDerp channel.
+- Clear the channel: Settings → Television → Clear the DoomDerp channel. Television forgets the artifacts; the files stay.
+
+**Check it:** `python -m scanner.television` passes (it runs against a stand-in `tv` command, so it never touches a
+Television you use).
+

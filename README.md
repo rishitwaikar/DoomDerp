@@ -4,8 +4,9 @@
 
 **An open-source market terminal that runs on your own computer.** Seven markets, rule-based bots with an honest
 backtest scorecard, an options designer, a 3D volatility surface, value analysis, a notes graph with an AI assistant,
-and about 1,100 data commands from some twenty public sources through OpenBB. It opens in your browser, uses free data,
-and needs no account and no API key.
+about 1,100 data commands from some twenty public sources through OpenBB, and a built-in
+[Television](https://github.com/telepath-computer/television) where answers arrive as pages with charts. It opens in your
+browser, uses free data, and needs no account and no API key.
 
 It only listens on `127.0.0.1`. Nothing in it can place a trade.
 
@@ -19,7 +20,39 @@ It only listens on `127.0.0.1`. Nothing in it can place a trade.
 | **Market breadth** | **Commodities** | **Portfolio hedging** |
 | ![Market](docs/market.png) | ![Commodities](docs/commodities.png) | ![Portfolio](docs/portfolio.png) |
 
-*Every screenshot shows the built-in demo data (`SCANNER_MOCK=1`): made-up companies and prices.*
+*These screenshots show the built-in demo data (`SCANNER_MOCK=1`): made-up companies and prices. The Television one below is a real scan.*
+
+## New: Television, answers as pages with charts
+
+![Television inside DoomDerp: a question answered as a page with the scanner's price chart, returns, fundamentals and insider trades](docs/television.png)
+
+The whole page from that screenshot, as DoomDerp wrote it to Television. First the cards drawn from the scan:
+
+![The scanner's cards for NVDA: metrics, price line, returns, fundamentals and insider trades](docs/television-answer-1.png)
+
+Then the written answer with its sources:
+
+![The written answer: what happened, three threads, what to watch, sources](docs/television-answer-2.png)
+
+The **Television** tab puts [Television](https://github.com/telepath-computer/television) inside DoomDerp. Television is
+a separate open-source program by Telepath: a visual space where an AI agent places documents, tables and pages for you.
+
+- **Ask, and the answer becomes a page.** The chat box under it uses DoomDerp's assistant (your AI provider and key, with
+  the Notes, Scanner and Internet switches). Each answer is saved to Television as a page, and DoomDerp adds charts from
+  its own scan for every symbol you name: the price line, returns over five periods, rank and stage, fundamentals, and
+  insiders' buying against selling. Name no symbol and you get the market's leaders instead. Nothing is drawn that the
+  scan does not have.
+- **Send to Television** (Screens) puts the rows on screen there as a table your agent can read and build on.
+- **Your own agent can use it too.** Claude Code, Codex and others drive Television directly once its skill is installed:
+  `node_modules/.bin/tv --home data/television skills install <your agent's skills folder>`.
+- **Self-contained.** With Node.js 22.12 or newer, `python3 run.py` installs Television into this folder's `node_modules/`.
+  Start it from the tab or **Settings → Television**; it stops when DoomDerp quits, and its channels and access token live
+  in `data/television/`. Nothing is installed system-wide or as a background service.
+- **Mac app or a browser:** paste the connect link from Settings → Television. It contains the access token, so keep it
+  to yourself. "Put DoomDerp on Television (live)" needs the Mac app; a browser cannot show one web page inside another there.
+
+Television sends anonymous usage statistics to its makers by default;
+`node_modules/.bin/tv --home data/television telemetry disable` turns that off. [Setting it up](docs/SETUP.md#15-television) has the details.
 
 ## Start it
 
@@ -31,7 +64,7 @@ python3 run.py
 ```
 
 `run.py` is a short, standard-library-only launcher. The first time, it creates a private environment (`.venv`),
-installs `yfinance`, `pandas`, `numpy` and `requests`, and then tries three optional packages. Each is a large download,
+installs `yfinance`, `pandas`, `numpy` and `requests`, and then tries four optional packages. Each is a large download,
 tried once, and the app starts without any that fail:
 
 | Optional package | What it adds | Needs Python |
@@ -39,6 +72,7 @@ tried once, and the app starts without any that fail:
 | [OpenBB](https://github.com/openbq-org/OpenBB) | the OpenBB tab, real Insiders and Credit data, another route for prices | 3.10 |
 | [edgartools](https://github.com/dgunning/edgartools) | financials, value ratios and insider trades from SEC filings | 3.11 |
 | [NautilusTrader](https://github.com/nautechsystems/nautilus_trader) | the NautilusTrader tab in the Bot market | 3.12 |
+| [Television](https://github.com/telepath-computer/television) | the Television tab (an npm package, into `node_modules/`) | Node.js 22.12, not Python |
 
 Then it starts the app and opens **http://127.0.0.1:8765**.
 
@@ -99,6 +133,7 @@ The US stock market has every tab. Other markets show the ones their data suppor
 
 | Tab | What it does | Markets | Data |
 |---|---|---|---|
+| **Television** | Television's own interface with a chat box: answers become pages with charts from the scan. Needs Node.js; hide it in Settings → Tabs. | all | the scan, your AI provider |
 | **Notes** | Your Markdown notes as a 3D graph. Search, add notes, keep a watchlist, and ask an AI model about your notes, the scan or the web, with your own API key. | all | local files |
 | **Screens** | **Ranks**: every symbol ranked 1–99 on returns over 1, 3, 6, 12 months, 12-1 momentum and dollar volume. **Stage Analysis**: the four-stage cycle on daily bars. Click a row for its chart, daily moves and fundamentals. | all but Bot | Yahoo, Binance |
 | **Market** | The benchmarks against their moving averages, the volatility index, breadth, and groups. | all but Bot | Yahoo, Binance |
@@ -150,25 +185,6 @@ Three switches next to the question box decide what the model may use, each on i
 notes are sent with the question), **Scanner** (figures from the last scan: the market summary, the strongest symbols
 and any symbol you name) and **Internet** (the provider's own web search; works with Anthropic, OpenAI itself and
 Gemini, and the provider may bill searches separately). With all three off it is a plain chat.
-
-## Optional: Television, a display for your AI agent
-
-[Television](https://github.com/telepath-computer/television) is a separate open-source program by Telepath: a visual
-space where an AI agent puts documents, tables and pages for you. DoomDerp can run it inside the app.
-
-- **Install:** with Node.js 22.12 or newer on your computer, `python3 run.py` installs Television's server into this
-  folder's `node_modules/`. Nothing is installed system-wide or as a background service.
-- **Run:** **Settings → Television → Start Television**, or tick "Start it together with DoomDerp". The server stops when
-  DoomDerp quits. Its channels and access token live in `data/television/`.
-- **Television tab:** Television's own interface inside DoomDerp, with a chat box underneath. The chat is DoomDerp's
-  assistant (your AI provider and key, with the Notes, Scanner and Internet switches); each answer is also saved to
-  Television as a document.
-- **Send to Television** (Screens) puts the rows on screen there as a page your agent can read and build on.
-  **Put DoomDerp on Television (live)** shows the running app; that one needs Television's Mac app.
-- **Mac app or a browser:** paste the connect link from Settings → Television. It contains the access token, so keep it to yourself.
-
-Television sends anonymous usage statistics to its makers by default;
-`node_modules/.bin/tv --home data/television telemetry disable` turns that off.
 
 ## Optional: Telegram messages you build yourself
 

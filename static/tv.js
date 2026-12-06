@@ -31,7 +31,7 @@ async function ask() {
   if (r.error) return say("Assistant", r.error, "neg");
   HIST.push({role: "user", text: q}, {role: "assistant", text: r.answer});
   say("Assistant", r.answer);
-  if ($("#tvPut").checked) { const p = await api("/api/television", {what: "note", title: q.slice(0, 70), text: `# ${q}\n\n${r.answer}`}).catch(e => ({error: String(e)})); if (p.error) toast(p.error, 6000); }
+  if ($("#tvPut").checked) { const p = await api("/api/television", {what: "note", title: q.slice(0, 110), text: r.answer}).catch(e => ({error: String(e)})); if (p.error) toast(p.error, 6000); }
 }
 $("#tvAsk").onclick = ask;
 $("#tvQ").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(); } };

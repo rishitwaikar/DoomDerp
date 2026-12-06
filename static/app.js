@@ -69,6 +69,7 @@ function showTab(t) {
   if (t === "obb") window.OBBTAB?.show();
   if (t === "vol") window.VOLTAB?.show();
   if (t === "tv") window.TVTAB?.show();
+  if (t === "screens" || t === "settings") tvState();      // Television may have been started or stopped since the page loaded
   if (t === "credit") loadCredit();
   if (t === "portfolio") loadPortfolio();
   if (t === "calendar" && !CALDATA) loadCalendar();
@@ -195,11 +196,12 @@ async function sendTv(what, msg) {                     // Television (scanner/te
 $("#btnTv").onclick = () => sendTv("screen");
 $("#btnTvLive").onclick = () => sendTv("live", $("#tvMsg"));
 $("#btnTvScreen").onclick = () => sendTv("screen", $("#tvMsg"));
+$("#btnTvClear").onclick = async () => { const r = await api("/api/television", {what: "clear"}).catch(e => ({error: String(e)})); $("#tvMsg").innerHTML = r.error ? `<span class="neg">${esc(r.error)}</span>` : `Removed ${r.removed} artifact${r.removed === 1 ? "" : "s"} from the channel.`; };
 async function tvState() {                             // the Screens button only appears while Television is running
   const t = await api("/api/television").catch(() => ({}));
   $("#btnTv").hidden = !t.healthy;
   $("#tvState").textContent = t.healthy ? "· running" + (t.ours ? "" : " (not started by DoomDerp)") : t.installed ? "· installed, not running" + (t.error ? " (" + t.error + ")" : "") : "· not installed: needs Node.js 22.12+, then python3 run.py";
-  $("#btnTvLive").disabled = $("#btnTvScreen").disabled = !t.healthy;
+  $("#btnTvLive").disabled = $("#btnTvScreen").disabled = $("#btnTvClear").disabled = !t.healthy;
   $("#btnTvPower").disabled = !t.installed || (t.healthy && !t.ours); $("#btnTvPower").textContent = t.healthy ? "Stop Television" : "Start Television"; $("#btnTvPower").dataset.on = t.healthy ? "1" : "";
   $("#tvAuto").checked = !!t.autostart; $("#tvAuto").disabled = !t.installed;
   $("#tvLinkRow").hidden = !t.link; $("#tvLink").value = t.link || "";

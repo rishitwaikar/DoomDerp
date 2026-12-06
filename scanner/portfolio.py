@@ -85,19 +85,19 @@ def clean(items):
     """Validate positions typed in the browser: [{"und", "kind": stock|call|put, "qty", "side": long|short,
     "avg" (entry price), "opened" (entry date), "strike", "exp"}]. A negative qty also means short."""
     out = []
-    for p in (items or [])[:200]:
+    for p in [x for x in (items if isinstance(items, list) else []) if isinstance(x, dict)][:200]:
         try:
             und = "".join(ch for ch in str(p.get("und", "")).upper() if ch.isalnum() or ch in ".-^=")[:12]
             kind = p.get("kind") if p.get("kind") in ("stock", "call", "put") else "stock"
             qty = float(p.get("qty") or 0)
-            if not und or not qty or not math.isfinite(qty):
+            if not und or not qty or not math.isfinite(qty) or abs(qty) > 1e9:      # beyond a billion units the sums overflow
                 continue
             if p.get("side") in ("long", "short"):       # the editor sends a positive quantity plus a side
                 qty = -abs(qty) if p["side"] == "short" else abs(qty)
             row = {"und": und, "kind": kind, "qty": qty}
             if p.get("avg") not in (None, ""):           # entry price per share (or per option share), optional
                 avg = float(p["avg"])
-                if avg > 0 and math.isfinite(avg):
+                if 0 < avg < 1e9:
                     row["avg"] = avg
             if p.get("opened"):                          # entry date, optional
                 row["opened"] = date.fromisoformat(str(p["opened"])).isoformat()
