@@ -1,6 +1,6 @@
 # DoomDerp
 
-> **Support DoomDerp:** donations in ETH or any ERC-20 token to `0xdBE933EB25EC9708f08e3B5c0a92B5F4b1e7671f`
+> *Support DoomDerp:* donations in ETH or any ERC-20 token to `0xdBE933EB25EC9708f08e3B5c0a92B5F4b1e7671f`
 
 **An open-source market terminal that runs on your own computer.** Seven markets, rule-based bots with an honest
 backtest scorecard, an options designer, a 3D volatility surface, value analysis, a notes graph with an AI assistant,
