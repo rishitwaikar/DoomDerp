@@ -18,7 +18,7 @@ It only listens on `127.0.0.1`. Nothing in it can place a trade.
 You need Python 3.9 or newer (`python3 --version`).
 
 ```bash
-git clone <this repository's URL> && cd DoomDerp-Stock-Screener
+git clone https://github.com/rishitwaikar/DoomDerp.git && cd DoomDerp
 python3 run.py
 ```
 
