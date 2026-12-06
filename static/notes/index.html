@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notes · DoomDerp Stock Screener</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='none' stroke='%23f39f41' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23f39f41'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/notes/notes.css">
+</head>
+<body class="graph-mode doomderp">
+<div class="grid-bg" aria-hidden="true"></div>
+
+<header class="top">
+  <div class="brand">
+    <span class="logo" aria-hidden="true"></span>
+    <div>
+      <div class="title">NOTES</div>
+    </div>
+    <div class="pills">
+      <span class="pill" id="pNotes" title="Notes in your vault folder">NOTES</span>
+    </div>
+  </div>
+  <div class="right">
+    <div class="clock"><div id="clock">--:--:--</div><div class="date" id="date"></div></div>
+    <nav class="actions">
+      <a class="btn" href="/" title="Back to the stock screener">Screener ↗</a>
+      <a class="btn" id="bVault" href="#" title="Open the vault in Obsidian">Open vault</a>
+    </nav>
+  </div>
+</header>
+
+<main class="desk">
+  <section class="stage graph" id="stage">
+    <div id="graph"></div>
+    <button class="fab" id="gNew" title="New note in your vault" aria-label="New note">+</button>
+    <div class="wl-edge" id="wlEdge" aria-label="Watchlist"></div>
+    <aside class="note-panel wl-panel" id="wlPanel">
+      <div class="np-group" id="wlGroup">Watchlist</div>
+      <div class="np-body" id="wlBody"><p class="dim">Loading…</p></div>
+      <div class="np-actions"><a class="btn sm" id="wlOpen" href="#">Edit in Obsidian</a></div>
+    </aside>
+    <aside class="note-panel" id="notePanel" hidden>
+      <button class="x" id="noteClose" aria-label="Close">×</button>
+      <div class="np-group" id="npGroup"></div>
+      <h3 id="npTitle"></h3>
+      <div class="np-body" id="npBody"></div>
+      <div class="np-links" id="npLinks"></div>
+      <div class="np-actions"><a class="btn sm" id="npOpen" href="#">Open in Obsidian</a></div>
+    </aside>
+
+    <div class="chat" id="chat">
+      <div class="log" id="log" aria-live="polite"></div>
+      <form class="bar" id="ask">
+        <input id="q" autocomplete="off" placeholder="Search your notes, or ask the AI a question…" maxlength="600">
+        <span class="gcount" id="gCount"></span>
+        <label class="dim small" title="Also send the last scan's market summary (indexes, VIX, breadth)" style="white-space:nowrap"><input type="checkbox" id="askMkt"> + market</label>
+        <button class="btn sm" type="button" id="askBtn">Ask AI</button>
+      </form>
+    </div>
+  </section>
+</main>
+
+<div class="modal" id="nnote" hidden>
+  <div class="mbox nn">
+    <h3>New note</h3>
+    <label>Title <input id="nnTitle" maxlength="80" placeholder="e.g. Why I sold too early"></label>
+    <label>Folder <select id="nnFolder"><option>Inbox</option><option>Journal</option><option>Playbook</option><option>Tickers</option><option>Industries</option><option>AI</option></select></label>
+    <label>Text <textarea id="nnText" rows="7" placeholder="Write anything. Link notes with [[Note title]] and stocks with [[NVDA]]; add #tags."></textarea></label>
+    <div class="dim small" id="nnErr"></div>
+    <div class="np-actions"><button class="btn sm primary" id="nnSave">Save to vault</button><button class="btn sm ghost" id="nnCancel">Cancel</button></div>
+  </div>
+</div>
+
+<script src="/static/notes/vendor/three-0.159.0.min.js"></script>
+<script src="/static/notes/vendor/3d-force-graph-1.77.0.min.js"></script>
+<script src="/static/notes/sky.js"></script>
+<script src="/static/notes/notes.js"></script>
+</body>
+</html>

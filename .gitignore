@@ -1,0 +1,11 @@
+# everything the app downloads or you type in stays out of git: caches, settings (API key, bot token), your portfolio
+data*/
+# your own notes; only the two starter notes are tracked
+vault/*
+!vault/Welcome.md
+!vault/Watchlist.md
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+.env

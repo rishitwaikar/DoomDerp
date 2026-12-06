@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DoomDerp Stock Screener</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23f39f41'/%3E%3Cpath d='M6 22l7-7 5 4 8-10' stroke='black' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/options.css">
+<link rel="stylesheet" href="/static/doomderp.css">
+<script>
+/* Show any script error on the page instead of a silent blank screen. */
+window.addEventListener("error", function (e) {
+  if (/ResizeObserver loop/.test(e.message || "")) return;   // harmless browser notice while charts resize, not a real error
+  var b = document.getElementById("jsErr");
+  if (!b) { b = document.createElement("div"); b.id = "jsErr";
+    b.style.cssText = "position:fixed;left:12px;right:12px;bottom:12px;z-index:9999;padding:10px 14px;background:#c23131;color:#fff;font:13px/1.4 sans-serif;white-space:pre-wrap";
+    (document.body || document.documentElement).appendChild(b); }
+  b.textContent = "Page error: " + (e.message || e.type) + (e.filename ? "\n" + e.filename.replace(location.origin, "") + ":" + e.lineno + ":" + e.colno : "") +
+    (e.target && e.target.src ? "\nCould not load " + e.target.src.replace(location.origin, "") + ". Is app.py running?" : "");
+}, true);
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><rect width="32" height="32" fill="var(--accent)"/><path d="M6 22l7-7 5 4 8-10" stroke="#000" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <div>
+      <h1>DoomDerp Stock Screener</h1>
+      <div class="sub" id="genInfo">No scan yet</div>
+    </div>
+  </div>
+  <div class="scanbox">
+    <div class="btns">
+      <button id="btnScan" class="btn" title="Download the days missing since the last scan for every stock (Yahoo, rate-limited)">Update prices</button>
+      <button id="btnQuick" class="btn" title="A short scan for testing: only the 200 largest companies (a minute or two). Ranks are then against those 200 only. Update prices and Full scan cover the whole market.">Quick scan</button>
+      <button id="btnFull" class="btn" title="Re-read the list of US stocks and download everything again where needed (do this about weekly)">Full scan</button>
+      <button id="btnStop" class="btn ghost" hidden>Stop</button>
+    </div>
+    <div class="progress" id="progress" hidden>
+      <div class="bar"><span id="progBar"></span></div>
+      <div class="ptext" id="progText"></div>
+    </div>
+  </div>
+</header>
+
+<div id="demoBar" class="warnbox" hidden style="margin:0;display:none;align-items:center;gap:12px;flex-wrap:wrap"><span><b>Demo data.</b> These companies and prices are made up so you can try every tab right away.</span><button class="btn primary sm" id="btnGoLive" title="Switches to Yahoo Finance and downloads about 2 years of daily prices for every US stock. Takes 15 to 30 minutes, once; the app stays usable meanwhile.">Load the real market</button><button class="btn sm" id="btnGoQuick" title="Switches to Yahoo Finance but downloads only the 200 largest companies (a minute or two): enough to test with real data. Run Full scan later for everything.">Quick test: 200 largest</button><span class="muted" id="demoMsg"></span></div>
+
+<nav class="tabs" role="tablist">
+  <button data-tab="notes" data-href="/notes" title="Notes: your Markdown notes as a 3D graph, with an AI assistant (hide in Settings)">Notes</button>
+  <button role="tab" data-tab="screens" class="active">Screens</button>
+  <button role="tab" data-tab="market">Market</button>
+  <button role="tab" data-tab="calendar">Calendar</button>
+  <button role="tab" data-tab="insiders">Insiders</button>
+  <button role="tab" data-tab="backtest">Backtest</button>
+  <button role="tab" data-tab="credit">Credit</button>
+  <button role="tab" data-tab="options" title="Position designer: payoff, probability and how to manage an option trade">Options</button>
+  <button role="tab" data-tab="portfolio" title="Your positions as one number (beta-weighted delta) and how to hedge it">Portfolio</button>
+  <button role="tab" data-tab="search">Search</button>
+  <button role="tab" data-tab="settings" class="right gear" title="Settings &amp; log" aria-label="Settings">⚙</button>
+</nav>
+
+<main>
+  <!-- ================= SCREENS ================= -->
+  <section id="tab-screens" class="tab active">
+    <div class="presets" id="presets"></div>
+    <div class="filters" id="filters">
+      <span id="rankBox" class="toggles"><b style="font-size:12.5px">Rank by:</b><span id="rankUse" style="display:contents"></span></span>
+      <label>Min price<input type="number" step="0.5" data-f="minPrice"></label>
+      <label>Min $vol (M)<input type="number" step="0.5" data-f="minDvol"></label>
+      <label>Max % off high<input type="number" step="1" data-f="maxFromHigh"></label>
+      <label id="stageSel" title="Stage on daily bars: the 150-day moving average and how the 50 / 100 / 150 / 200-day averages are stacked">Stage<select data-f="stage">
+        <option value="">Any</option><option value="1,2A">1 + early 2</option><option value="1">1 · basing</option><option value="2A">2A · early advance</option>
+        <option value="2">2 · advancing</option><option value="3">3 · topping</option><option value="4">4 · declining</option></select></label>
+      <label>Industry<select data-f="industry"><option value="">All</option></select></label>
+      <label class="grow">Search<input type="search" placeholder="Ticker or name" data-f="q"></label>
+    </div>
+    <div class="toolbar">
+      <div id="count" class="count"></div>
+      <div class="tbtns">
+        <button class="btn sm" id="btnCopy" title="Copy tickers as a comma list">Copy tickers</button>
+        <button class="btn sm" id="btnCsv">Export CSV</button>
+      </div>
+    </div>
+    <div class="tablewrap"><table class="grid" id="tblScreens"></table></div>
+    <p class="hint" id="screensHint"></p>
+    <div class="empty" id="emptyScreens" hidden>
+      <h2>No scan data yet</h2>
+      <p>Press <b>Full scan</b> to download the US market from Yahoo Finance, or <b>Quick scan</b> for just the 200 largest companies (a minute or two). The first run downloads about 2 years of daily bars for every stock and takes roughly 15–30 minutes on the default "balanced" speed. That's deliberate, so Yahoo doesn't rate-limit you. After that, <b>Update prices</b> only fetches the missing days.</p>
+    </div>
+  </section>
+
+  <!-- ================= MARKET ================= -->
+  <section id="tab-market" class="tab">
+    <div id="marketCards" class="cards"></div>
+    <div class="card">
+      <h3>VIX <span class="muted" id="vixInfo"></span></h3>
+      <div id="vixChart"></div>
+      <p class="hint">The CBOE Volatility Index (Yahoo ^VIX): what S&amp;P 500 options charge for the next 30 days. Below 20 is calm, 20 to 30 elevated, above 30 stressed. Dashed line: its 20-day average.</p>
+    </div>
+    <div class="card">
+      <h3>Breadth <span class="muted" id="breadthInfo"></span></h3>
+      <div id="breadthNow" class="mstats"></div>
+      <div id="breadthChart" style="margin-top:10px"></div>
+      <p class="hint">The share of stocks in your scan trading above their 20, 50 and 200-day simple moving averages. Computed from cached prices; no requests.</p>
+    </div>
+    <div class="card">
+      <h3>Industries <span class="muted">· median return of each industry's stocks (5 or more stocks trading $1M+ a day) · click a heading to sort, a row to list its stocks</span></h3>
+      <div class="tablewrap" style="max-height:520px"><table class="grid" id="tblInd"></table></div>
+    </div>
+  </section>
+
+  <!-- ================= CALENDAR ================= -->
+  <section id="tab-calendar" class="tab">
+    <div class="card">
+      <div class="inline" style="display:flex;flex-wrap:wrap;gap:12px;align-items:center">
+        <label>Show
+          <select id="calImpact">
+            <option value="high">High impact only</option>
+            <option value="medium" selected>High + medium</option>
+            <option value="all">Everything</option>
+          </select></label>
+        <label>Range
+          <select id="calDays">
+            <option value="30">Next 30 days</option>
+            <option value="60">Next 60 days</option>
+            <option value="120" selected>Next 4 months</option>
+            <option value="400">Through next year</option>
+          </select></label>
+        <label><input type="checkbox" id="calMy" checked> Earnings of my stocks</label>
+        <label><input type="checkbox" id="calPast"> Show last 7 days</label>
+        <button class="btn sm" id="calRefresh" title="Re-read mega-cap earnings dates from Yahoo (12 requests)">Refresh earnings</button>
+        <span id="calInfo" class="muted"></span>
+      </div>
+      <p class="hint" style="margin:8px 0 0">Macro dates come from the official BLS, BEA, Census, Federal Reserve and NYSE schedules. Times are US Eastern, with your local time alongside. Agencies can reschedule (for example during a government shutdown), so each event links to its official page. "My stocks" uses earnings dates already loaded for your Screens list.</p>
+    </div>
+    <div id="calWeekRisk"></div>
+    <div id="calOut"></div>
+  </section>
+
+  <!-- ================= INSIDERS (scanner/insiders.py) ================= -->
+  <section id="tab-insiders" class="tab">
+    <div class="filters" id="insBar">
+      <label>Ticker<input type="text" id="insTicker" placeholder="e.g. NVDA" autocomplete="off" style="width:110px;text-transform:uppercase"></label>
+      <button class="btn sm" id="insGo">Show</button>
+      <button class="btn sm ghost" id="insClear" hidden>✕ All stocks</button>
+      <label>Who<select id="insSrc"><option value="all">Company insiders + Congress</option><option value="corp">Company insiders</option><option value="cong">Congress (House members)</option></select></label>
+      <label>Period<select id="insDays"><option value="30">1 month</option><option value="90">3 months</option><option value="180">6 months</option><option value="365">1 year</option></select></label>
+      <label>Side<select id="insSide"><option value="all">Buys and sells</option><option value="P">Buys only</option><option value="S">Sells only</option></select></label>
+      <label title="Smallest trade to list (Congress trades use the bottom of the reported range)">Min $ value<input type="number" id="insMin" min="0" step="10000" placeholder="0" style="width:100px"></label>
+      <label class="chk"><input type="checkbox" id="insScan"> Stocks in my scan only</label>
+    </div>
+    <div class="muted" id="insStatus" style="margin:-4px 2px 10px"></div>
+    <div id="insStats" class="card mstats"></div>
+    <div id="insTickerCard" class="card" hidden></div>
+    <div class="ins-two">
+      <div class="card"><h3>Cluster buys <span class="muted">· 2+ different insiders each buying $10K+ of the same stock on the open market</span></h3><div class="tablewrap" style="max-height:420px"><table class="grid" id="tblInsCluster"></table></div></div>
+      <div class="card"><h3>Biggest buyers <span class="muted">· largest open-market purchases</span></h3><div class="tablewrap" style="max-height:420px"><table class="grid" id="tblInsTop"></table></div></div>
+    </div>
+    <div class="card"><h3>Trades <span class="muted" id="insCount"></span></h3><div class="tablewrap" style="max-height:640px"><table class="grid" id="tblIns"></table></div>
+      <p class="hint" style="margin-top:10px">Example data only. In the US, company insiders and members of Congress both have to disclose their trades publicly; plug a real source into <code>scanner/insiders.py</code>.</p></div>
+  </section>
+
+  <!-- ================= BACKTEST (static/backtest.js, scanner/backtest.py) ================= -->
+  <section id="tab-backtest" class="tab">
+    <div class="card">
+      <form class="inline" id="btForm" autocomplete="off" style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
+        <label>Strategy<select id="btSid" style="min-width:260px"></select></label>
+        <label>Hold top N<input type="number" id="bt_top" min="1" max="200" step="1" style="width:80px"></label>
+        <label>Min price $<input type="number" id="bt_min_price" min="0" step="1" style="width:80px"></label>
+        <label>Min $vol (M)<input type="number" id="bt_min_dvol_m" min="0" step="1" style="width:80px"></label>
+        <label title="Charged on what is bought and sold at each rebalance">Cost (basis points)<input type="number" id="bt_cost_bps" min="0" step="1" style="width:80px"></label>
+        <button class="btn primary" type="submit" id="btRun">Run backtest</button>
+        <span id="btMsg" class="muted"></span>
+      </form>
+      <p class="hint" id="btDesc" style="margin-top:8px"></p>
+      <p class="hint" id="btData" style="margin-top:0"></p>
+      <button class="btn sm" id="btDl" title="Yahoo, 1 request per stock trading $1M+ a day in your scan; runs in the background">Download 10 years of prices</button>
+    </div>
+    <div id="btOut"></div>
+    <p class="hint"><b>Read this first.</b> These are plain templates on Yahoo daily prices, not tuned and not advice. The stock list is today's, so companies that went bankrupt or were delisted are missing (survivorship bias): real results would have been worse. Trades happen at the month-end close with the cost you set; no slippage, taxes or dividends beyond Yahoo's adjusted prices. Add your own strategy in <code>scanner/backtest.py</code>.</p>
+  </section>
+
+  <!-- ================= CREDIT (scanner/credit.py) ================= -->
+  <section id="tab-credit" class="tab">
+    <div class="card">
+      <form class="inline" id="crForm" autocomplete="off">
+        <label>Ticker<input type="text" id="crTicker" placeholder="e.g. NVDA" style="width:150px;text-transform:uppercase" spellcheck="false"></label>
+        <button class="btn primary" type="submit">Look up</button>
+        <span id="crMsg" class="muted"></span>
+      </form>
+      <p class="hint" style="margin:6px 0 0">Type a ticker: its textbook credit ratios from the latest annual statements on Yahoo (about 4 requests).</p>
+      <div id="crCompany"></div>
+    </div>
+    <p class="hint neg" style="max-width:none"><b>Example data.</b> The two gauges below show made-up readings so you can see the layout; nothing is downloaded for them. The ticker lookup above is real (Yahoo).</p>
+    <div id="crGauges" class="cards"></div>
+    <p class="hint">Company ratios come straight from reported figures, so a one-off write-down reads as weak interest cover: check the filing before acting. The Altman Z-score was built for manufacturers and does not suit banks or insurers. Not advice.</p>
+  </section>
+
+  <!-- ================= OPTIONS: position designer (static/options.js, scanner/options.py) ================= -->
+  <section id="tab-options" class="tab">
+    <div class="filters" style="margin-bottom:12px">
+      <label>Ticker<input type="search" id="dzT" placeholder="e.g. AAPL" autocomplete="off" style="width:110px;text-transform:uppercase"></label>
+      <button class="btn sm primary" id="dzGo" title="Read the option chain from Yahoo again (1 request per expiration)">Load</button>
+      <div class="muted itm-status" id="dzMsg"></div>
+    </div>
+    <div id="dzNotes"></div>
+    <div id="dzBody"></div>
+  </section>
+
+  <!-- ================= PORTFOLIO (scanner/portfolio.py) ================= -->
+  <section id="tab-portfolio" class="tab">
+    <div class="card">
+      <h3>Your positions <span class="muted">· typed in by you, kept in data/portfolio.json on this computer; nothing connects to a broker</span></h3>
+      <div class="tablewrap" style="max-height:none"><table class="grid" id="pfEdit"></table></div>
+      <div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <button class="btn sm" id="pfAdd">Add a position</button>
+        <button class="btn sm primary" id="pfSave">Save and recalculate</button>
+        <span class="muted" id="pfMsg"></span>
+      </div>
+    </div>
+    <div id="pfStats" class="card mstats"></div>
+    <div class="two">
+      <div class="card"><h3>If the market moves <span class="muted">· from your beta-weighted exposure</span></h3><div id="pfWhatif"></div></div>
+      <div class="card"><h3>Hedge the whole portfolio</h3><div id="pfHedges"></div></div>
+    </div>
+    <div class="card"><h3>Position by position</h3><div class="tablewrap"><table class="grid" id="pfTable"></table></div></div>
+    <p class="hint"><b>Acts like</b> = beta-weighted delta: how many SPY shares the whole portfolio behaves like, with each stock's beta measured against SPY over the last year of daily closes. Option deltas are Black-Scholes estimates with volatility taken from the stock's last 20 sessions, and hedge prices are estimates too: check real quotes in the Options tab. The what-if table is a straight line and ignores how option deltas change as prices move. Nothing here places an order. Not advice.</p>
+  </section>
+
+  <!-- ================= SEARCH (single-stock research) ================= -->
+  <section id="tab-search" class="tab">
+    <div class="card">
+      <form class="inline" id="rsForm" autocomplete="off">
+        <label>Ticker<input type="text" id="rsTicker" placeholder="e.g. NVDA" style="width:140px;text-transform:uppercase"></label>
+        <button class="btn primary" type="submit">Search</button>
+        <button class="btn sm" type="button" id="rsRefresh" title="Ignore the 12-hour cache and fetch everything again (~12–15 requests)">Refresh</button>
+        <button class="btn sm" type="button" id="rsChart">Chart</button>
+        <span id="rsInfo" class="muted"></span>
+      </form>
+      <p class="hint" style="margin-top:8px">Type any ticker. Pulls financials, analyst estimates, beat/miss history, headlines, short interest, holders and analyst rating changes from Yahoo, with the source for each section and links to check it yourself. Cached for 12 hours.</p>
+    </div>
+    <div id="rsOut"></div>
+  </section>
+
+  <!-- ================= SETTINGS ================= -->
+  <section id="tab-settings" class="tab">
+    <div class="settings">
+      <div class="card">
+        <h3>Tabs</h3>
+        <p class="hint">Optional tabs: untick one to hide it.</p>
+        <span id="s_tabs" style="display:flex;flex-direction:column;gap:6px;margin-top:6px">
+          <label class="chk"><input type="checkbox" data-tab="notes"> <b>Notes</b>: your Markdown notes as a 3D graph, with an AI assistant</label>
+          <label class="chk"><input type="checkbox" data-tab="calendar"> <b>Calendar</b>: earnings and economic events</label>
+          <label class="chk"><input type="checkbox" data-tab="insiders"> <b>Insiders</b>: insider and Congress trades (example data only)</label>
+          <label class="chk"><input type="checkbox" data-tab="backtest"> <b>Backtest</b></label>
+          <label class="chk"><input type="checkbox" data-tab="credit"> <b>Credit</b>: company credit ratios from Yahoo; example gauges</label>
+          <label class="chk"><input type="checkbox" data-tab="options"> <b>Options</b>: the position designer</label>
+          <label class="chk"><input type="checkbox" data-tab="portfolio"> <b>Portfolio</b>: beta-weighted delta and hedges</label>
+        </span>
+      </div>
+      <div class="card">
+        <h3>Yahoo request speed</h3>
+        <p class="hint">Every Yahoo request goes through one shared limiter: a steady rate with random jitter, a rolling hourly cap, and automatic cool-downs (60s → 2m → 5m → 10m, rate halved each time) if Yahoo ever answers "Too Many Requests". After 5 strikes the scan stops and keeps what it has.</p>
+        <div id="profiles" class="profiles"></div>
+      </div>
+      <div class="card">
+        <h3>Stock list</h3>
+        <div class="form">
+          <label>Min price ($)<input type="number" step="0.5" id="s_min_price"></label>
+          <label>Min market cap ($M)<input type="number" step="10" id="s_min_mcap_m"></label>
+          <label title="After each scan, fundamentals are fetched for this many of the strongest stocks (1 request each, cached 3 days). Any other stock loads them when you open it.">Fundamentals for top N<input type="number" step="10" id="s_enrich_top"></label>
+        </div>
+        <button class="btn primary" id="btnSaveSettings">Save</button> <span id="saveMsg" class="muted"></span>
+        <p class="hint">Applies on the next <b>Full scan</b>.</p>
+      </div>
+      <div class="card">
+        <h3>AI assistant <span class="muted" id="aiState"></span></h3>
+        <p class="hint">Optional. With your own API key, the Notes tab can answer questions from your notes: the question and the best-matching notes are sent to the provider you pick and nowhere else. The key is stored only in <code>data/settings.json</code> on this computer and is never sent back to the browser. Usage is billed to your account with that provider.</p>
+        <div class="form">
+          <label>Provider<select id="s_ai_provider"></select></label>
+          <label>API key<input type="password" id="s_ai_api_key" autocomplete="off"></label>
+          <label title="The exact model name from your provider's documentation">Model<input type="text" id="s_ai_model" autocomplete="off" placeholder="model name"></label>
+          <label id="aiBaseWrap" title="Only for OpenAI-compatible services other than OpenAI itself, e.g. https://openrouter.ai/api/v1 or http://localhost:11434/v1 for a local Ollama (no key needed)">Base URL (optional)<input type="text" id="s_ai_base_url" autocomplete="off" placeholder="https://api.openai.com/v1"></label>
+        </div>
+        <button class="btn primary" id="btnAiSave">Save</button> <button class="btn ghost" id="btnAiClear">Remove key</button>
+        <span id="aiMsg" class="muted"></span>
+      </div>
+      <div class="card" style="grid-column:1/-1">
+        <h3>Telegram <span class="muted" id="tgState"></span></h3>
+        <p class="hint">Optional. Your own bot sends you messages you assemble here: scheduled ones, and replies to commands you define. Create a bot with <b>@BotFather</b> in Telegram, paste its token, then send the 6-digit code shown here to the bot. Only that chat is ever answered, and nothing can place a trade. The token stays in <code>data/settings.json</code>. Messages are built from the last scan, so run <b>Update prices</b> first if you want fresh numbers.</p>
+        <div class="form">
+          <label>Bot token<input type="password" id="s_tg_token" autocomplete="off"></label>
+          <label title="IANA time zone name the schedule times are in">Time zone<input type="text" id="s_tg_timezone" autocomplete="off" placeholder="America/New_York"></label>
+        </div>
+        <button class="btn primary" id="btnTgSave">Connect</button> <button class="btn ghost" id="btnTgOff">Disconnect</button>
+        <span id="tgMsg" class="muted"></span>
+        <h4 style="margin:16px 0 6px">Scheduled messages</h4>
+        <div class="tablewrap" style="max-height:none"><table class="grid" id="tgSched"></table></div>
+        <button class="btn sm" id="tgAddS" style="margin-top:8px">Add a scheduled message</button>
+        <h4 style="margin:16px 0 6px">Commands <span class="muted">· what the bot answers when you send /name</span></h4>
+        <div class="tablewrap" style="max-height:none"><table class="grid" id="tgCmds"></table></div>
+        <button class="btn sm" id="tgAddC" style="margin-top:8px">Add a command</button>
+        <div style="margin-top:12px"><button class="btn primary" id="tgSaveAll">Save messages and commands</button> <span id="tgMsg2" class="muted"></span></div>
+        <pre id="tgPreview" class="log" hidden style="margin-top:10px;white-space:pre-wrap"></pre>
+        <p class="hint">Each message is a list of blocks (tick them) plus any text of your own. <b>Preview</b> shows what it would say right now; <b>Send now</b> sends it to your phone. To add a block of your own, write a small function in <code>scanner/telegram.py</code> and register it in <code>BLOCKS</code>: it appears here by itself.</p>
+      </div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h3>Log</h3>
+      <pre id="logbox" class="log"></pre>
+    </div>
+  </section>
+</main>
+
+<!-- ================= DETAIL DRAWER ================= -->
+<aside id="drawer" class="drawer" aria-hidden="true">
+  <div class="dhead">
+    <div>
+      <div class="dt" id="dTicker"></div>
+      <div class="muted" id="dName"></div>
+    </div>
+    <button class="btn ghost" id="dClose" aria-label="Close">✕</button>
+  </div>
+  <div class="dlinks" id="dLinks"></div>
+  <div class="chartbox">
+    <div class="legend" id="chartLegend"></div>
+    <canvas id="chart"></canvas>
+    <div class="tip" id="chartTip" hidden></div>
+  </div>
+  <div id="dBody" class="dbody"></div>
+</aside>
+<div id="toast" class="toast" hidden></div>
+
+<script src="/static/options.js"></script>
+<script src="/static/deschart.js"></script>
+<script src="/static/app.js"></script>
+<script src="/static/backtest.js"></script>
+</body>
+</html>
