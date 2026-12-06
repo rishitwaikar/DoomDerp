@@ -1,12 +1,18 @@
 """Portfolio tab: the positions you type in, as one number - how many SPY shares the whole thing behaves like
 (beta-weighted delta) - and ways to hedge it. Nothing connects to a broker and nothing places an order.
 
+In another market (scanner/markets.py) the benchmark is that market's first one instead of SPY, e.g. BTC for crypto,
+and there are no option positions or option hedges.
+shortcut: values are summed in each instrument's own quote currency (USD/JPY in yen), convert to one currency when that matters.
+
 Beta of each underlying is measured against SPY over the last year of daily closes. Option deltas come from
 Black-Scholes with volatility estimated from the stock's own last 20 sessions (x 1.1), so treat them as estimates
 and check real quotes in the Options tab before acting.
 """
 import math
 from datetime import date
+
+from . import markets
 
 RATE = 0.04
 ETF_BETA = {"SPY": 1.0, "VOO": 1.0, "IVV": 1.0, "QQQ": 1.2, "IWM": 1.2, "DIA": 0.9, "SH": -1.0, "PSQ": -1.2,
@@ -46,12 +52,17 @@ def strike_for_delta(cp, s, t, v, delta, r=RATE):
     return (lo + hi) / 2
 
 
-def beta(close, spy_close, t=""):
-    if t in ETF_BETA:
+def _q(x):
+    """A quantity of the benchmark: 1 decimal from 100 up, 4 significant digits below (0.3712 BTC)."""
+    return round(x, 1) if abs(x) >= 100 else float(f"{x:.4g}")
+
+
+def beta(close, spy_close, t="", fixed=True):
+    if fixed and t in ETF_BETA:
         return ETF_BETA[t]
     if close is None or spy_close is None or len(close) < 60:
         return 1.0
-    j = close.index.intersection(spy_close.index)[-252:]
+    j = close.index.intersection(spy_close.index)[-markets.YEAR:]
     if len(j) < 60:
         return 1.0
     ra, rm = close.loc[j].pct_change().dropna(), spy_close.loc[j].pct_change().dropna()
@@ -62,7 +73,7 @@ def beta(close, spy_close, t=""):
 def hv20(close):
     if close is None or len(close) < 22:
         return None
-    return float(close.pct_change().iloc[-20:].std() * math.sqrt(252))
+    return float(close.pct_change().iloc[-20:].std() * math.sqrt(markets.YEAR))
 
 
 def _money(x, sign=False):
@@ -76,7 +87,7 @@ def clean(items):
     out = []
     for p in (items or [])[:200]:
         try:
-            und = "".join(ch for ch in str(p.get("und", "")).upper() if ch.isalnum() or ch in ".-^")[:12]
+            und = "".join(ch for ch in str(p.get("und", "")).upper() if ch.isalnum() or ch in ".-^=")[:12]
             kind = p.get("kind") if p.get("kind") in ("stock", "call", "put") else "stock"
             qty = float(p.get("qty") or 0)
             if not und or not qty or not math.isfinite(qty):
@@ -101,19 +112,22 @@ def clean(items):
     return out
 
 
-def analyse(items, closes):
-    """items: clean() output. closes: {ticker: pandas Series of daily closes}, must include SPY."""
-    spy_c = closes.get("SPY")
+def analyse(items, closes, bench="SPY", unit="shares", options=True):
+    """items: clean() output. closes: {ticker: pandas Series of daily closes}, must include the benchmark.
+    bench / unit / options: the market's benchmark, what one of it is called, and whether it has options (US stocks: SPY, shares, yes)."""
+    spy_c = closes.get(bench)
     if spy_c is None or not len(spy_c):
-        return {"error": "No SPY prices yet: run a scan first.", "positions": []}
+        return {"error": f"No {bench} prices yet: run a scan first.", "positions": []}
+    if not options:
+        items = [p for p in items if p["kind"] == "stock"]
     spy, today, pos = float(spy_c.iloc[-1]), date.today(), []
     for p in items:
         c = closes.get(p["und"])
         if c is None or not len(c):
             pos.append(dict(p, error="no price history"))
             continue
-        S, b = float(c.iloc[-1]), beta(c, spy_c, p["und"])
-        row = dict(p, price=round(S, 2), beta=b)
+        S, b = float(c.iloc[-1]), beta(c, spy_c, p["und"], bench == "SPY")
+        row = dict(p, price=float(f"{S:.6g}"), beta=b)
         if p["kind"] == "stock":
             delta_sh, theta, value = p["qty"], 0.0, p["qty"] * S
             row["label"] = p["und"]
@@ -125,7 +139,7 @@ def analyse(items, closes):
             row.update(dte=dte, iv=round(iv * 100, 1), delta=round(d, 3), est=round(px, 2),
                        label=f"{p['und']} {p['exp'][5:]} {p['strike']:g}{cp}")
         row.update(delta_sh=round(delta_sh, 1), theta=round(theta, 2), value=round(value),
-                   bwd=round(delta_sh * S * b / spy, 1))               # in SPY shares
+                   bwd=_q(delta_sh * S * b / spy))                      # in SPY shares (or units of the benchmark)
         if "avg" in p:                               # open profit or loss against your entry price
             now = S if p["kind"] == "stock" else row["est"]
             row["pl"] = round((now - p["avg"]) * p["qty"] * (1 if p["kind"] == "stock" else 100))
@@ -134,14 +148,30 @@ def analyse(items, closes):
             row["days_held"] = (today - date.fromisoformat(p["opened"])).days
         pos.append(row)
     good = [p for p in pos if "bwd" in p]
-    tot = {"bwd": round(sum(p["bwd"] for p in good), 1), "theta": round(sum(p["theta"] for p in good), 2),
-           "value": round(sum(p["value"] for p in good)), "gross": round(sum(abs(p["value"]) for p in good)) or 1, "spy": round(spy, 2)}
+    tot = {"bench": bench, "unit": unit, "bwd": _q(sum(p["bwd"] for p in good)), "theta": round(sum(p["theta"] for p in good), 2),
+           "value": round(sum(p["value"] for p in good)), "gross": round(sum(abs(p["value"]) for p in good)) or 1, "spy": float(f"{spy:.6g}")}
     tot["bwd_dollars"] = round(tot["bwd"] * spy)
     tot["pl"] = sum(p["pl"] for p in good if "pl" in p) if any("pl" in p for p in good) else None
     # what a market move would do, from the beta-weighted delta (a straight line: ignores gamma, so options curve away from it)
     whatif = [{"move": m, "pl": round(tot["bwd_dollars"] * m / 100)} for m in (-10, -5, -2, 2, 5)]
     return {"positions": pos, "totals": tot, "whatif": whatif,
-            "hedges": hedge_plan(good, tot, (hv20(spy_c) or 0.16) * 1.15)}
+            "hedges": hedge_plan(good, tot, (hv20(spy_c) or 0.16) * 1.15) if options else simple_hedge(good, tot)}
+
+
+def simple_hedge(pos, tot):
+    """Hedge ideas for a market without options: offset part of the exposure with the benchmark itself."""
+    bwd, b, u, expo = tot["bwd"], tot["bench"], tot["unit"], tot["bwd"] * tot["spy"]
+    if abs(expo) < max(1.0, 0.02 * tot["gross"]):
+        return [{"side": "neutral", "title": "Already close to market-neutral",
+                 "detail": f"The portfolio behaves like {bwd:+g} {u} of {b}; a hedge would add risk rather than remove it."}]
+    ideas = [{"side": "bearish" if expo > 0 else "bullish", "title": f"{'Short' if expo > 0 else 'Buy'} {_q(abs(bwd) / 2):g} {u} of {b}",
+              "detail": f"Halves the exposure to {b} ({_money(abs(expo))} now). It costs whatever your venue charges to hold the position, and it loses when {b} "
+                        f"{'rises' if expo > 0 else 'falls'}."}]
+    big = max(pos, key=lambda p: abs(p["value"]), default=None)
+    if big and len(pos) > 1:
+        ideas.append({"side": "neutral", "title": f"Or trim {big['und']}",
+                      "detail": f"Your largest position ({_money(abs(big['value']))}): cutting it is the simplest way to lower the exposure."})
+    return ideas
 
 
 def hedge_plan(pos, tot, spy_iv):
@@ -208,4 +238,10 @@ if __name__ == "__main__":             # python -m scanner.portfolio : offline s
     r2 = analyse(c2[:1], {"SPY": spy, "XX": twice})["positions"][0]
     last = float(twice.iloc[-1])
     assert r2["pl"] == round((last - 50) * -10) and (r2["pl_pct"] > 0) == (last < 50) and r2["days_held"] > 2000, r2      # a short gains when the price falls
+    btc = pd.Series(60000 * np.exp(np.cumsum(rnd)), index=idx)
+    r3 = analyse(clean([{"und": "ETHUSDT", "kind": "stock", "qty": 10}, {"und": "ETHUSDT", "kind": "call", "qty": 1, "strike": 100, "exp": "2099-01-15"}]),
+                 {"BTCUSDT": btc, "ETHUSDT": twice}, bench="BTCUSDT", unit="units", options=False)
+    assert len(r3["positions"]) == 1 and 0 < r3["totals"]["bwd"] < 1 and r3["totals"]["unit"] == "units", r3["totals"]      # 10 x ~$100 x beta 2 = a fraction of one BTC
+    assert r3["hedges"][0]["title"].startswith("Short ") and "BTCUSDT" in r3["hedges"][0]["title"], r3["hedges"]
+    assert clean([{"und": "eurusd=x", "qty": 1}])[0]["und"] == "EURUSD=X"
     print("portfolio ok:", r["totals"])

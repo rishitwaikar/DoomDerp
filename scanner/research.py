@@ -8,9 +8,8 @@
 
 About 12-15 rate-limited requests per search; results cached for 12 hours.
 
-Want a longer history (8-12 quarters, as filed)? The README's "Deeper financials" section shows how to plug the
-open-source edgartools library in here: write a function that returns what _assemble() returns and call it in
-research() before yahoo_statements().
+On the US market, with edgartools installed and an SEC identity saved in Settings > Data source, the financials come from the
+company's own filings instead (scanner/filings.py): 8 to 12 quarters and 5 years.
 """
 import html
 import json
@@ -23,6 +22,7 @@ from datetime import date, datetime, timedelta
 import pandas as pd
 import requests
 
+from . import filings, markets
 from .ratelimit import RateLimited, RateLimiter, looks_rate_limited
 
 MOCK = os.environ.get("SCANNER_MOCK") == "1"
@@ -322,7 +322,14 @@ def research(ticker, limiter, prices_df=None, ipo_year=None):
     res = {"ticker": ticker, "generated": datetime.now().isoformat(timespec="seconds"), "errors": [],
            "ipo_year": ipo_year}
 
-    fin = None                       # a longer-history source can fill this first (see the module docstring)
+    fin = None
+    if filings.IDENTITY and markets.CUR_ID == "us":      # 1) as filed with the SEC, through edgartools: more quarters than Yahoo carries
+        try:
+            got = filings.filed_financials(ticker)
+            if got and len(got[0]["rev"][0]) >= 4:
+                fin = _assemble(got[0], got[1], source="SEC filings via edgartools", name=got[2])
+        except Exception as e:  # noqa: not installed, a ticker the SEC does not know, no connection: Yahoo below
+            res["errors"].append(f"SEC filings (edgartools): {type(e).__name__}: {str(e)[:160]}")
 
     # 2) Yahoo bundle
     yb = yahoo_bundle(ticker, limiter)

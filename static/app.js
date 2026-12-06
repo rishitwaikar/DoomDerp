@@ -1,4 +1,4 @@
-/* Stock Screener - dashboard logic (vanilla JS, no build step). */
+/* DoomDerp - dashboard logic (vanilla JS, no build step). */
 (() => {
 "use strict";
 
@@ -20,9 +20,14 @@ const fmtBig = v => v == null ? "–" : Math.abs(v) >= 1e9 ? `${num(v / 1e9, 2)}
 const money = x => x == null ? "–" : x >= 1000 ? `$${num(x / 1000, 1)}B` : `$${num(x, x < 10 ? 1 : 0)}M`;
 const usd0 = v => v == null ? "–" : (v < 0 ? "−$" : "$") + num(Math.abs(v), 0);
 const badge = (txt, cls) => cls ? `<span class="badge ${cls}">${esc(txt)}</span>` : esc(txt);
+// the market picked in the Markets menu (scanner/markets.py), from /api/market.js
+const MKT = window.MKT || {id: "us", name: "US Stock Market", stocks: true, tabs: null, bench: [], source: "Yahoo Finance", unit: "shares", all: []};
+const NOUN = MKT.stocks ? "stocks" : "symbols", US = MKT.id === "us", PRE = "ss2_" + (US ? "" : MKT.id + "_");          // each market remembers its own filters and tab
+// prices: 2 decimals for stocks; more for currency pairs and small coins
+const px = x => x == null || isNaN(x) ? "–" : num(x, MKT.stocks || Math.abs(x) >= 10 ? 2 : Math.abs(x) >= 0.01 ? 4 : 8);
 const store = {
-  get(k, d) { try { const v = localStorage.getItem("ss2_" + k); return v ? JSON.parse(v) : d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem("ss2_" + k, JSON.stringify(v)); } catch {} },
+  get(k, d) { try { const v = localStorage.getItem(PRE + k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(PRE + k, JSON.stringify(v)); } catch {} },
 };
 async function api(path, body) {
   const opt = body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)};
@@ -39,7 +44,7 @@ const stat = (k, v, s = "", col) => `<div class="stat"><div class="k">${k}</div>
 
 // ------------------------------------------------------------------ state
 const RANKS = [["m1", "1M"], ["m3", "3M"], ["m6", "6M"], ["y1", "12M"], ["mom", "12-1"], ["dvol_m", "$ volume"]];
-const BASE_F = {minPrice: 5, minDvol: 1, maxFromHigh: null, stage: "", industry: "", q: ""};
+const BASE_F = {minPrice: MKT.stocks ? 5 : null, minDvol: MKT.stocks ? 1 : null, maxFromHigh: null, stage: "", industry: "", q: ""};
 const S = {
   data: null, rows: [], filtered: [], f: Object.assign({}, BASE_F, store.get("filters", {})),
   view: store.get("view", "ranks"),                         // "ranks" or "stage": the two Screens chips
@@ -54,15 +59,19 @@ if (S.view !== "ranks" && S.view !== "stage") S.view = "ranks";
 // ------------------------------------------------------------------ tabs
 $$(".tabs button").forEach(b => b.onclick = () => b.dataset.href ? (location.href = b.dataset.href) : showTab(b.dataset.tab));
 function showTab(t) {
-  if (!$("#tab-" + t)) t = "screens";
+  if (!$("#tab-" + t) || (MKT.tabs && t !== "settings" && !MKT.tabs.includes(t))) t = (MKT.tabs || []).find(x => x !== "notes" && $("#tab-" + x)) || "screens";
   $$(".tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === t));
   $$(".tab").forEach(s => s.classList.toggle("active", s.id === "tab-" + t));
   store.set("tab", t);
   if (t === "market") renderMarket();
   if (t === "insiders") loadInsiders();
+  if (t === "value") window.VALUE?.show();
+  if (t === "obb") window.OBBTAB?.show();
+  if (t === "vol") window.VOLTAB?.show();
   if (t === "credit") loadCredit();
   if (t === "portfolio") loadPortfolio();
   if (t === "calendar" && !CALDATA) loadCalendar();
+  if (MKT.bot && t !== "settings") window.BOT?.show(t);          // Bot market tabs (bot.js)
 }
 window.showTab = showTab;
 
@@ -75,7 +84,8 @@ async function loadResults() {
   const inds = [...new Set(S.rows.map(r => r.industry).filter(Boolean))].sort();
   $('[data-f="industry"]').innerHTML = `<option value="">All</option>` + inds.map(i => `<option${i === S.f.industry ? " selected" : ""}>${esc(i)}</option>`).join("");
   const g = S.data.generated;
-  $("#genInfo").textContent = g ? `Last scan ${new Date(g).toLocaleString()} · ${S.rows.length.toLocaleString()} stocks · ${S.settings?.mock ? "demo data" : "Yahoo Finance"}` : "No scan yet";
+  $("#genInfo").textContent = g ? `Last scan ${new Date(g).toLocaleString()} · ${S.rows.length.toLocaleString()} ${NOUN} · ${S.settings?.mock ? "demo data" : esc(MKT.source)}` : "No scan yet";
+  if (MKT.bot) $("#genInfo").textContent = "Rule-based bots on daily bars, across your other markets";
   renderScreens(); renderMarket();
   if (INS.data && $("#tab-insiders").classList.contains("active")) renderInsiders();
   if (CALDATA) { renderCalendar(); renderEventStrip(); }
@@ -89,13 +99,15 @@ function computeRank() {             // the average of the ticked 1-99 ranks
 const STAGE_CLS = {"1": "b", "2A": "g", "2": "g", "3": "w", "4": "r"};
 const stageTag = st => st ? `<span class="tag ${STAGE_CLS[st.stage]}" title="${esc(st.name)} · ${st.days} sessions · 150-day SMA ${st.ma_slope > 0 ? "+" : ""}${st.ma_slope}% over 20 sessions">${esc(st.stage)}</span>` : `<span class="muted" title="Needs about 8 months of prices">–</span>`;
 const maDots = st => st ? [50, 100, 150, 200].map(k => { const a = st.above["s" + k]; return `<span class="ma ${a == null ? "" : a ? "y" : "n"}" title="${a == null ? "No" : a ? "Above the" : "Below the"} ${k}-day SMA">${k}</span>`; }).join("") : "";
-const tkCell = r => `<td class="l"><div class="tk">${esc(r.t)}</div><div class="nm" title="${esc(r.name)}">${esc(r.industry || "")}</div></td>`;
+// stocks: the ticker with its industry underneath; other markets: the name (Gold, EUR/USD, BTC) with the symbol and group underneath
+const tkCell = r => MKT.stocks ? `<td class="l"><div class="tk">${esc(r.t)}</div><div class="nm" title="${esc(r.name)}">${esc(r.industry || "")}</div></td>`
+  : `<td class="l"><div class="tk">${esc(r.name || r.t)}</div><div class="nm">${esc(r.t)} · ${esc(r.sector || "")}</div></td>`;
 const COLS = {
   ranks: [
-    {k: "t", l: "Ticker", cls: "l", cell: tkCell},
+    {k: MKT.stocks ? "t" : "name", l: MKT.stocks ? "Ticker" : "Name", cls: "l", cell: tkCell},
     {k: "rank", l: "Rank", tip: "Average of the ticked 1–99 ranks against every stock in the scan (99 = best)", cell: r => `<td><span class="score"><i style="width:${Math.round((r.rank || 0) / 100 * 36)}px"></i>${num(r.rank, 0)}</span></td>`},
     ...RANKS.map(([k, l]) => ({k: "r_" + k, l: l + " rank", tip: `1–99 rank of the ${l === "$ volume" ? "20-day average dollar volume" : l + " return"}`, cell: r => `<td>${r["r_" + k] ?? "–"}</td>`})),
-    {k: "price", l: "Price", cell: r => `<td>${num(r.price, 2)}</td>`}, {k: "chg", l: "Day", cell: r => `<td>${pct(r.chg)}</td>`},
+    {k: "price", l: "Price", cell: r => `<td>${px(r.price)}</td>`}, {k: "chg", l: "Day", cell: r => `<td>${pct(r.chg)}</td>`},
     {k: "w1", l: "1W", cell: r => `<td>${pct(r.w1, 0)}</td>`}, {k: "m1", l: "1M", cell: r => `<td>${pct(r.m1, 0)}</td>`}, {k: "m3", l: "3M", cell: r => `<td>${pct(r.m3, 0)}</td>`},
     {k: "m6", l: "6M", cell: r => `<td>${pct(r.m6, 0)}</td>`}, {k: "y1", l: "12M", cell: r => `<td>${pct(r.y1, 0)}</td>`},
     {k: "dvol_m", l: "$ vol / day", cell: r => `<td>${money(r.dvol_m)}</td>`}, {k: "mcap_b", l: "Mkt cap", cell: r => `<td>${r.mcap_b ? "$" + num(r.mcap_b, 1) + "B" : "–"}</td>`},
@@ -103,19 +115,20 @@ const COLS = {
     {k: "stage_ord", l: "Stage", cell: r => `<td>${stageTag(r.st)}</td>`},
   ],
   stage: [
-    {k: "t", l: "Ticker", cls: "l", cell: tkCell},
+    {k: MKT.stocks ? "t" : "name", l: MKT.stocks ? "Ticker" : "Name", cls: "l", cell: tkCell},
     {k: "stage_ord", l: "Stage", tip: "Early Stage 2 first, then 1, 2, 3, 4; newest first within a stage", cell: r => `<td>${stageTag(r.st)} <span class="muted">${esc((r.st?.name || "").split(" · ")[1] || "")}</span></td>`},
     {k: "st_days", l: "Sessions", tip: "Sessions in a row in this stage", cell: r => `<td>${r.st_days ?? "–"}</td>`},
     {k: "st_slope", l: "150d slope", tip: "% change of the 150-day SMA over 20 sessions", cell: r => `<td>${pct(r.st_slope)}</td>`},
     {k: "st_ext", l: "vs 150d", tip: "Price above or below the 150-day SMA", cell: r => `<td>${pct(r.st_ext)}</td>`},
     {k: "st_res", l: "To 6M high", tip: "Distance to the six-month high (the top of the base)", cell: r => `<td>${r.st_res == null ? "–" : num(r.st_res, 1) + "%"}</td>`},
     {k: "ma", l: "Above SMAs", cls: "l", sort: false, cell: r => `<td class="l">${maDots(r.st)}</td>`},
-    {k: "price", l: "Price", cell: r => `<td>${num(r.price, 2)}</td>`}, {k: "chg", l: "Day", cell: r => `<td>${pct(r.chg)}</td>`},
+    {k: "price", l: "Price", cell: r => `<td>${px(r.price)}</td>`}, {k: "chg", l: "Day", cell: r => `<td>${pct(r.chg)}</td>`},
     {k: "m3", l: "3M", cell: r => `<td>${pct(r.m3, 0)}</td>`}, {k: "m6", l: "6M", cell: r => `<td>${pct(r.m6, 0)}</td>`},
     {k: "dvol_m", l: "$ vol / day", cell: r => `<td>${money(r.dvol_m)}</td>`},
     {k: "from_high", l: "Off high", cell: r => `<td>${r.from_high == null ? "–" : num(r.from_high, 1) + "%"}</td>`},
   ],
 };
+if (!MKT.stocks) COLS.ranks = COLS.ranks.filter(c => c.k !== "mcap_b");
 function setView(v) {
   S.view = v; store.set("view", v);
   S.sort = v === "stage" ? ["stage_ord", 1] : ["rank", -1]; store.set("sort", S.sort);
@@ -157,7 +170,7 @@ function renderScreens() {
   const [sk, sd] = S.sort, cols = COLS[S.view];
   S.filtered = S.rows.filter(passes).sort((a, b) => { const x = a[sk], y = b[sk]; if (x == null) return 1; if (y == null) return -1; return typeof x === "string" ? sd * x.localeCompare(y) : sd * (x - y); });
   const shown = S.filtered.slice(0, 500);
-  $("#count").innerHTML = `<b>${S.filtered.length.toLocaleString()}</b> matches of ${S.rows.length.toLocaleString()} stocks` + (S.filtered.length > 500 ? " · showing the top 500" : "");
+  $("#count").innerHTML = `<b>${S.filtered.length.toLocaleString()}</b> matches of ${S.rows.length.toLocaleString()} ${NOUN}` + (S.filtered.length > 500 ? " · showing the top 500" : "");
   if (S.view === "stage") {         // how the whole scan splits across the stages
     const k = {"1": 0, "2": 0, "3": 0, "4": 0}; let n = 0;
     S.rows.forEach(r => { if (r.st) { k[r.st.stage === "2A" ? "2" : r.st.stage]++; n++; } });
@@ -166,7 +179,7 @@ function renderScreens() {
   $("#tblScreens").innerHTML = "<thead><tr><th>#</th>" + cols.map(c => `<th class="${c.cls || ""}" data-k="${c.k}" ${c.tip ? `title="${esc(c.tip)}"` : ""}>${c.l}${sk === c.k ? `<span class="arr">${sd < 0 ? " ▼" : " ▲"}</span>` : ""}</th>`).join("") + "</tr></thead><tbody>" +
     shown.map((r, i) => `<tr data-t="${esc(r.t)}" class="${S.selected === r.t ? "sel" : ""}"><td class="muted">${i + 1}</td>${cols.map(c => c.cell(r)).join("")}</tr>`).join("") + "</tbody>";
   $$("#tblScreens th[data-k]").forEach(th => { const c = cols.find(x => x.k === th.dataset.k); if (!c || c.sort === false) return;
-    th.onclick = () => { S.sort = [c.k, S.sort[0] === c.k ? -S.sort[1] : (["t", "from_high", "stage_ord", "st_res", "st_days"].includes(c.k) ? 1 : -1)]; store.set("sort", S.sort); renderScreens(); }; });
+    th.onclick = () => { S.sort = [c.k, S.sort[0] === c.k ? -S.sort[1] : (["t", "name", "from_high", "stage_ord", "st_res", "st_days"].includes(c.k) ? 1 : -1)]; store.set("sort", S.sort); renderScreens(); }; });
   $$("#tblScreens tbody tr").forEach(tr => tr.onclick = () => openDrawer(tr.dataset.t));
 }
 $("#btnCopy").onclick = async () => {
@@ -186,12 +199,12 @@ $("#btnCsv").onclick = () => {
 let IND_SORT = ["m3", -1];
 function renderMarket() {
   const m = S.data?.market || {}, ix = m.indexes || {};
-  const names = {SPY: "S&P 500 (SPY)", QQQ: "Nasdaq 100 (QQQ)", IWM: "Russell 2000 (IWM)", DIA: "Dow Jones (DIA)"};
-  const row = (x, k, label) => x[k] == null ? "" : `<li><span class="${x["d" + k.slice(1)] >= 0 ? "ok" : "no"}">${x["d" + k.slice(1)] >= 0 ? "▲" : "▼"}</span>${x["d" + k.slice(1)] >= 0 ? "Above" : "Below"} ${label} <span class="muted">${num(x[k], 2)} (${x["d" + k.slice(1)] >= 0 ? "+" : ""}${num(x["d" + k.slice(1)], 1)}%)</span></li>`;
+  const names = Object.fromEntries(MKT.bench);
+  const row = (x, k, label) => x[k] == null ? "" : `<li><span class="${x["d" + k.slice(1)] >= 0 ? "ok" : "no"}">${x["d" + k.slice(1)] >= 0 ? "▲" : "▼"}</span>${x["d" + k.slice(1)] >= 0 ? "Above" : "Below"} ${label} <span class="muted">${px(x[k])} (${x["d" + k.slice(1)] >= 0 ? "+" : ""}${num(x["d" + k.slice(1)], 1)}%)</span></li>`;
   const stackTag = x => x.stack === "bull" ? '<span class="tag g">SMAs stacked up: price &gt; 10 &gt; 21 &gt; 50</span>' : x.stack === "bear" ? '<span class="tag r">SMAs stacked down: price &lt; 10 &lt; 21 &lt; 50</span>' : '<span class="tag w">SMAs mixed</span>';
   const v = m.vix;
-  $("#marketCards").innerHTML = (["SPY", "QQQ", "DIA", "IWM"].filter(s => ix[s]).map(s => { const x = ix[s]; return `<div class="card">
-    <div class="muted">${names[s]}</div><div class="big">${num(x.price, 2)} <span style="font-size:14px">${pct(x.chg)}</span></div>
+  $("#marketCards").innerHTML = (MKT.bench.map(b => b[0]).filter(s => ix[s]).map(s => { const x = ix[s]; return `<div class="card">
+    <div class="muted">${esc(names[s])}</div><div class="big">${px(x.price)} <span style="font-size:14px">${pct(x.chg)}</span></div>
     <div class="muted">1M ${pct(x.m1)} · ${num(x.from_high)}% off high · as of ${esc(x.asof)}</div>
     <div style="margin:6px 0 2px">${stackTag(x)}</div>
     <ul class="checks">${row(x, "e10", "10 SMA")}${row(x, "e21", "21 SMA")}${row(x, "e50", "50 SMA")}${row(x, "s200", "200 SMA")}</ul></div>`; }).join("") +
@@ -199,11 +212,12 @@ function renderMarket() {
       <div class="muted">${esc(v.band)} · as of ${esc(v.asof)}</div>
       <ul class="checks"><li><span class="${v.last <= v.sma20 ? "ok" : "no"}">${v.last <= v.sma20 ? "▼" : "▲"}</span>${v.last <= v.sma20 ? "Below" : "Above"} its 20-day average <span class="muted">${num(v.sma20, 2)}</span></li>
       <li><span class="unk">◆</span>Higher than ${num(v.pctile, 0)}% of the last year</li><li><span class="unk">◆</span>1-year range ${num(v.lo, 1)} to ${num(v.hi, 1)}</li></ul></div>` : "")) || `<div class="card muted">Run a scan first.</div>`;
+  $("#vixCard").hidden = !v;
   if (!$("#tab-market").classList.contains("active")) return;        // charts need the tab's width
   if (v) { $("#vixInfo").textContent = `· ${num(v.last, 2)} · ${v.band}`;
     plot($("#vixChart"), {h: 220, x: {cat: v.d}, series: [{name: "VIX", pts: v.c.map((y, i) => [i, y])}], hlines: [{y: 20, label: "20"}, {y: 30, label: "30", color: "var(--bad)"}, {y: v.sma20, label: "20-day avg", color: "var(--muted)"}]}); }
   const b = m.breadth, bh = m.breadth_hist;
-  $("#breadthInfo").textContent = b ? `· ${b.count.toLocaleString()} stocks` : "";
+  $("#breadthInfo").textContent = b ? `· ${b.count.toLocaleString()} ${NOUN}` : "";
   const col = p => p == null ? null : p >= 60 ? "--good" : p <= 40 ? "--bad" : "--warn";
   $("#breadthNow").innerHTML = b ? [["pct20", "Above the 20-day SMA", "short term"], ["pct50", "Above the 50-day SMA", "medium term"], ["pct200", "Above the 200-day SMA", "long term"]]
     .map(([k, l, s]) => stat(l, b[k] == null ? "–" : num(b[k], 0) + "%", s, col(b[k]))).join("") : `<div class="muted">Run a scan first.</div>`;
@@ -211,9 +225,9 @@ function renderMarket() {
     series: [["p20", "% above 20-day"], ["p50", "% above 50-day"], ["p200", "% above 200-day"]].map(([k, n]) => ({name: n, pts: bh[k].map((y, i) => [i, y])}))});
   // industries: median returns of each industry's liquid stocks
   const g = {};
-  S.rows.filter(r => r.dvol_m >= 1 && r.industry && r.industry !== "Unknown").forEach(r => (g[r.industry] ||= {industry: r.industry, sector: r.sector, rows: []}).rows.push(r));
+  S.rows.filter(r => (r.dvol_m >= 1 || !MKT.stocks) && r.industry && r.industry !== "Unknown").forEach(r => (g[r.industry] ||= {industry: r.industry, sector: r.sector, rows: []}).rows.push(r));
   const med = a => { const s = a.filter(x => x != null).sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : null; };
-  const inds = Object.values(g).filter(x => x.rows.length >= 5).map(x => Object.assign(x, {n: x.rows.length, m1: med(x.rows.map(r => r.m1)), m3: med(x.rows.map(r => r.m3)), m6: med(x.rows.map(r => r.m6)),
+  const inds = Object.values(g).filter(x => x.rows.length >= (MKT.stocks ? 5 : 2)).map(x => Object.assign(x, {n: x.rows.length, m1: med(x.rows.map(r => r.m1)), m3: med(x.rows.map(r => r.m3)), m6: med(x.rows.map(r => r.m6)),
     s2: Math.round(100 * x.rows.filter(r => ["2", "2A"].includes(r.st?.stage)).length / x.rows.length), top: [...x.rows].sort((a, c) => (c.m3 ?? -999) - (a.m3 ?? -999)).slice(0, 4).map(r => r.t).join(", ")}));
   const [ik, id] = IND_SORT;
   inds.sort((a, c) => typeof a[ik] === "string" ? id * a[ik].localeCompare(c[ik]) : id * ((a[ik] ?? -999) - (c[ik] ?? -999)));
@@ -281,22 +295,23 @@ async function openDrawer(t) {
   if (S.selected !== t) return;
   if (d.error || !d.row) { $("#dBody").innerHTML = `<p class="neg">${esc(d.error || "No data for " + t)}</p>`; return; }
   const r = Object.assign(known || {}, d.row);
-  $("#dTicker").innerHTML = `${esc(t)} <span style="font-size:15px;font-weight:600">${num(r.price, 2)} ${pct(r.chg)}</span>`;
+  $("#dTicker").innerHTML = `${esc(t)} <span style="font-size:15px;font-weight:600">${px(r.price)} ${pct(r.chg)}</span>`;
   $("#dName").textContent = [r.name, r.industry, r.mcap_b ? `$${num(r.mcap_b, 1)}B` : ""].filter(Boolean).join(" · ");
-  $("#dLinks").innerHTML = [[`https://finance.yahoo.com/quote/${encodeURIComponent(t)}`, "Yahoo"], [`https://www.tradingview.com/chart/?symbol=${encodeURIComponent(t.replace("-", "."))}`, "TradingView"],
-    [`https://www.google.com/search?q=${encodeURIComponent(t + " stock news")}&tbm=nws`, "News"]].map(([u, l]) => `<a href="${u}" target="_blank" rel="noopener">${l} ↗</a>`).join("") +
-    `<a href="#" id="dOptions">Options ›</a><button class="btn primary sm" id="dResearch">Research ${esc(t)} ›</button>`;
+  $("#dLinks").innerHTML = (MKT.id === "crypto" ? [[`https://www.tradingview.com/chart/?symbol=BINANCE:${encodeURIComponent(t)}`, "TradingView"]] : [[`https://finance.yahoo.com/quote/${encodeURIComponent(t)}`, "Yahoo"], ...(US ? [[`https://www.tradingview.com/chart/?symbol=${encodeURIComponent(t.replace("-", "."))}`, "TradingView"]] : []),
+    [`https://www.google.com/search?q=${encodeURIComponent((r.name || t) + (MKT.stocks ? " stock" : "") + " news")}&tbm=nws`, "News"]]).map(([u, l]) => `<a href="${u}" target="_blank" rel="noopener">${l} ↗</a>`).join("") +
+    `<a href="#" id="dOptions"${US ? "" : " hidden"}>Options ›</a><button class="btn primary sm" id="dResearch">Research ${esc(t)} ›</button>`;
   $("#dResearch").onclick = () => { closeDrawer(); showTab("search"); runResearch(t); };
   $("#dOptions").onclick = ev => { ev.preventDefault(); closeDrawer(); window.DASH.toDesigner(t); };
   drawChart(d.chart);
   $("#dBody").innerHTML = dailyMoves(d.chart) + fundHtml(r);
 }
+const DM_COL = document.documentElement.dataset.theme === "evil" ? ["76,175,80", "233,30,99"] : ["31,191,31", "232,32,42"];      // up, down
 function dailyMoves(c) {            // one square per session, coloured by that day's % move
   if (!c?.c || c.c.length < 3) return "";
   const n = Math.min(126, c.c.length - 1), mv = [];
   for (let i = c.c.length - n; i < c.c.length; i++) mv.push({d: c.d[i], v: (c.c[i] / c.c[i - 1] - 1) * 100});
   const up = mv.filter(x => x.v > 0), dn = mv.filter(x => x.v < 0), best = mv.reduce((a, b) => b.v > a.v ? b : a), worst = mv.reduce((a, b) => b.v < a.v ? b : a);
-  const avg = mv.reduce((s, x) => s + Math.abs(x.v), 0) / mv.length, col = v => { const k = Math.min(1, Math.abs(v) / (2.5 * avg || 1)), a = (0.18 + 0.82 * k).toFixed(2); return v >= 0 ? `rgba(31,191,31,${a})` : `rgba(232,32,42,${a})`; };
+  const avg = mv.reduce((s, x) => s + Math.abs(x.v), 0) / mv.length, col = v => { const k = Math.min(1, Math.abs(v) / (2.5 * avg || 1)), a = (0.18 + 0.82 * k).toFixed(2); return `rgba(${DM_COL[v >= 0 ? 0 : 1]},${a})`; };
   return `<div class="card"><h3>Daily moves % <span class="muted">· last ${n} sessions, oldest first · hover a square</span></h3>
     <div style="display:grid;grid-template-columns:repeat(21,1fr);gap:2px">${mv.map(x => `<span title="${x.d}: ${x.v >= 0 ? "+" : ""}${x.v.toFixed(2)}%" style="aspect-ratio:1;background:${col(x.v)}"></span>`).join("")}</div>
     <div class="kv" style="margin-top:10px"><span>Up days / down days</span><span>${up.length} / ${dn.length}</span><span>Average daily move</span><span>${num(avg, 2)}%</span>
@@ -305,6 +320,7 @@ function dailyMoves(c) {            // one square per session, coloured by that 
 }
 function fundHtml(r) {
   const f = r.fund;
+  if (!MKT.stocks) return `<div class="card"><h3>Range</h3><div class="kv"><span>52-week range</span><span>${px(r.low52)} – ${px(r.high52)}</span><span>Below the 52-week high</span><span>${r.from_high == null ? "–" : num(r.from_high, 1) + "%"}</span><span>Group</span><span>${esc(r.sector || "–")}</span></div></div>`;
   return `<div class="card"><h3>Fundamentals <span class="muted">· Yahoo Finance</span></h3>${f ? `<div class="kv">
     <span>EPS growth (qtr, y/y)</span><span>${pct(f.eps_growth_q, 0)}</span><span>Revenue growth (qtr, y/y)</span><span>${pct(f.rev_growth_q, 0)}</span>
     <span>Return on equity</span><span>${f.roe != null ? num(f.roe, 0) + "%" : "–"}</span><span>Float</span><span>${f.float_m ? num(f.float_m, 0) + "M" : "–"}</span>
@@ -321,7 +337,7 @@ function drawChart(d) {
   if (!d || !d.c) { cv.getContext("2d").clearRect(0, 0, cv.width, cv.height); $("#chartLegend").innerHTML = ""; CH = null; return; }
   CH = d;
   const series = d.ma || [];
-  $("#chartLegend").innerHTML = series.map(([k, l]) => `<span><i style="background:${MA_COL[k]}"></i>${l}</span>`).join("") + `<span class="muted">Daily bars · Yahoo Finance</span>`;
+  $("#chartLegend").innerHTML = series.map(([k, l]) => `<span><i style="background:${MA_COL[k]}"></i>${l}</span>`).join("") + `<span class="muted">Daily bars · ${esc(MKT.source)}</span>`;
   const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
   cv.width = W * dpr; cv.height = H * dpr;
   const x = cv.getContext("2d"); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, W, H);
@@ -332,7 +348,7 @@ function drawChart(d) {
   const grid = cssVar("--line"), muted = cssVar("--muted"), up = cssVar("--good-mark"), dn = cssVar("--bad-mark");
   x.font = "11px sans-serif"; x.fillStyle = muted; x.textBaseline = "middle";
   for (let k = 0; k <= 4; k++) { const v = Math.exp(Math.log(lo) + (Math.log(hi) - Math.log(lo)) * k / 4), yy = Y(v);
-    x.strokeStyle = grid; x.lineWidth = 1; x.beginPath(); x.moveTo(padL, yy); x.lineTo(W - padR, yy); x.stroke(); x.fillText(v >= 100 ? v.toFixed(0) : v.toFixed(2), W - padR + 6, yy); }
+    x.strokeStyle = grid; x.lineWidth = 1; x.beginPath(); x.moveTo(padL, yy); x.lineTo(W - padR, yy); x.stroke(); x.fillText(v >= 100 ? v.toFixed(0) : px(v), W - padR + 6, yy); }
   x.textBaseline = "top"; let lastM = "";
   d.d.forEach((ds, i) => { const m = ds.slice(0, 7); if (m === lastM) return; lastM = m; if (i < 3) return;
     x.strokeStyle = grid; x.beginPath(); x.moveTo(X(i), pTop); x.lineTo(X(i), vTop + vH); x.stroke();
@@ -355,7 +371,7 @@ function drawChart(d) {
   cv.addEventListener("mousemove", e => {
     if (!CH?.geom) return;
     const rect = cv.getBoundingClientRect(), mx = e.clientX - rect.left, i = Math.max(0, Math.min(CH.geom.n - 1, Math.floor((mx - CH.geom.padL) / CH.geom.cw)));
-    const v = k => CH[k]?.[i] != null ? num(CH[k][i], 2) : "–";
+    const v = k => CH[k]?.[i] != null ? px(CH[k][i]) : "–";
     tip.innerHTML = `<b>${CH.d[i]}</b>${i ? " " + pct((CH.c[i] / CH.c[i - 1] - 1) * 100, 2) : ""}<br>O ${v("o")} H ${v("h")} L ${v("l")} C ${v("c")}<br>${(CH.ma || []).map(([k, l]) => `${l.split("-")[0]} ${v(k)}`).join(" · ")}${CH.ma ? "<br>" : ""}Vol ${(CH.v[i] / 1e6).toFixed(2)}M`;
     tip.hidden = false; tip.style.left = (Math.min(mx + 14, rect.width - tip.offsetWidth - 4) + 16) + "px"; tip.style.top = (e.clientY - rect.top + 30) + "px";
   });
@@ -376,18 +392,38 @@ async function loadSettings() {
   $("#s_ai_model").value = s.ai_model || ""; $("#s_ai_base_url").value = s.ai_base_url || ""; $("#s_ai_api_key").value = "";
   $("#aiBaseWrap").hidden = s.ai_provider !== "openai";
   $("#aiState").textContent = s.ai_api_key_set ? `· key saved (${s.ai_api_key_hint})` : "· no key";
+  $("#s_data_source").value = s.data_source || "yahoo"; $("#s_openbb_provider").value = s.openbb_provider || "";
+  $("#s_edgar_identity").value = s.edgar_identity || ""; $("#edgarState").textContent = s.edgar ? (s.edgar.installed ? (s.edgar.on ? `· on (edgartools ${s.edgar.version})` : "· off: type it to switch on") : "· edgartools is not installed: run python3 run.py") : "";
+  $("#s_fred_api_key").value = ""; $("#fredState").textContent = s.fred_api_key_set ? `· saved (${s.fred_api_key_hint})` : "· none";
+  $("#srcState").textContent = "· prices now: " + (s.markets?.source || "");
   tgShow(s.telegram);
   TGB.s = JSON.parse(JSON.stringify(s.tg_schedules || [])); TGB.c = JSON.parse(JSON.stringify(s.tg_commands || [])); TGB.blocks = s.tg_blocks || {};
   tgBuild();
-  $("#demoBar").hidden = !s.mock; $("#demoBar").style.display = s.mock ? "flex" : "none";
-  $("#btnGoLive").hidden = $("#btnGoQuick").hidden = !s.auto_demo; if (s.mock && !s.auto_demo) $("#demoMsg").textContent = "Started with SCANNER_MOCK=1: start the app without it for real data.";
+  $("#demoBar").hidden = !s.mock || MKT.bot; $("#demoBar").style.display = s.mock && !MKT.bot ? "flex" : "none";
+  $("#btnGoLive").hidden = !s.auto_demo; $("#btnGoQuick").hidden = !s.auto_demo || !US; if (s.mock && !s.auto_demo) $("#demoMsg").textContent = "Started with SCANNER_MOCK=1: start the app without it for real data.";
 }
-function applyTabs(off) { $$(".tabs button[data-tab]").forEach(b => { if (b.dataset.tab !== "settings") b.hidden = off.includes(b.dataset.tab); }); }
+function applyTabs(off) { $$(".tabs button[data-tab]").forEach(b => { if (b.dataset.tab !== "settings") b.hidden = off.includes(b.dataset.tab) || (MKT.tabs && !MKT.tabs.includes(b.dataset.tab)); });
+  $$("#s_tabs input").forEach(c => c.closest("label").hidden = MKT.tabs && !MKT.tabs.includes(c.dataset.tab)); }
 $$("#s_tabs input").forEach(c => c.onchange = async () => { const off = $$("#s_tabs input").filter(x => !x.checked).map(x => x.dataset.tab); applyTabs(off); await api("/api/settings", {tabs_off: off}); });
 $("#btnSaveSettings").onclick = async () => {
   await api("/api/settings", {min_price: $("#s_min_price").value, min_mcap_m: $("#s_min_mcap_m").value, enrich_top: $("#s_enrich_top").value});
   $("#saveMsg").textContent = "Saved"; setTimeout(() => $("#saveMsg").textContent = "", 2500);
 };
+$("#s_theme").value = document.documentElement.dataset.theme || "evil";
+$("#s_theme").onchange = e => { try { localStorage.setItem("dd_theme", e.target.value); } catch {} location.reload(); };      // charts read the colours when drawn
+const srcSave = $("#btnSrcSave").onclick = async () => {
+  const r = await api("/api/settings", {data_source: $("#s_data_source").value, openbb_provider: $("#s_openbb_provider").value.trim().toLowerCase() || "yfinance", fred_api_key: $("#s_fred_api_key").value, fred_clear: !!srcSave.clear, edgar_identity: $("#s_edgar_identity").value});
+  srcSave.clear = false; CR = null;
+  if (r.restarting) {                                  // the app restarts to load the source; OpenBB's first start can take a minute
+    $("#srcMsg").textContent = "Switching… (the first time with OpenBB can take a minute)"; $("#btnSrcSave").disabled = true;
+    await new Promise(ok => setTimeout(ok, 1500));
+    for (let i = 0; i < 120; i++) { if (await api("/api/settings").catch(() => null)) break; await new Promise(ok => setTimeout(ok, 1500)); }
+    $("#btnSrcSave").disabled = false;
+  }
+  await loadSettings(); const err = r.source_error || S.settings?.source_error;
+  $("#srcMsg").innerHTML = err ? `<span class="neg">${esc(err)}</span> Prices stay on Yahoo for now.` : "Saved. Press Full scan to rebuild prices from this source.";
+};
+$("#btnFredClear").onclick = () => { srcSave.clear = true; srcSave(); };
 $("#s_ai_provider").onchange = e => { $("#aiBaseWrap").hidden = e.target.value !== "openai"; };
 $("#btnAiSave").onclick = async () => { await api("/api/settings", {ai_provider: $("#s_ai_provider").value, ai_api_key: $("#s_ai_api_key").value, ai_model: $("#s_ai_model").value.trim(), ai_base_url: $("#s_ai_base_url").value.trim()}); await loadSettings(); $("#aiMsg").textContent = "Saved. Ask something in the Notes tab to try it."; };
 $("#btnAiClear").onclick = async () => { await api("/api/settings", {ai_clear: true}); await loadSettings(); $("#aiMsg").textContent = "Key removed"; };
@@ -435,10 +471,33 @@ $("#tgAddC").onclick = () => { TGB.c.push({name: "", blocks: ["market"], text: "
 $("#tgSaveAll").onclick = async () => { const s = await api("/api/settings", {tg_schedules: TGB.s, tg_commands: TGB.c});
   TGB.s = s.tg_schedules; TGB.c = s.tg_commands; tgBuild(); $("#tgMsg2").textContent = `Saved ${TGB.s.length} messages and ${TGB.c.length} commands`; setTimeout(() => $("#tgMsg2").textContent = "", 3000); };
 
+// ---- Markets menu: the server saves the choice and restarts on that market's own data
+$("#marketSel").innerHTML = (MKT.all.length ? MKT.all : [[MKT.id, MKT.name]]).map(([id, n]) => `<option value="${esc(id)}"${id === MKT.id ? " selected" : ""}>${esc(n)}</option>`).join("");
+$("#marketSel").onchange = async e => {
+  const id = e.target.value, r = await api("/api/market", {id}).catch(() => ({error: "The app is not answering."}));
+  if (r.error) { toast(r.error, 5000); e.target.value = MKT.id; return; }
+  e.target.disabled = true; toast("Switching market… (up to a minute with OpenBB as the data source)", 120000);
+  for (let i = 0; i < 120; i++) { await new Promise(ok => setTimeout(ok, 1000));      // OpenBB takes most of a minute to load on some computers
+    const s = await api("/api/settings").catch(() => null);
+    if (s && s.markets?.id === id) return location.assign("/"); }
+  toast("The app did not come back: start it again with python3 run.py.", 15000);
+};
+if (MKT.bot) ["#btnScan", "#btnQuick", "#btnFull"].forEach(q => $(q).hidden = true);      // bots read the other markets' prices: nothing to scan here
+if (!US) {                                              // wording and buttons that only fit US stocks
+  $("#btnQuick").hidden = true;
+  $("#btnScan").title = `Download the days missing since the last scan (${MKT.source})`; $("#btnFull").title = `Re-read the ${MKT.name} list and download everything again where needed`;
+  $("#demoText").innerHTML = `<b>Demo data.</b> The ${esc(MKT.name)} symbols are real but these prices are made up, so you can try every tab right away.`;
+  $("#btnGoLive").title = `Switches to ${MKT.source} and downloads about 2 years of daily prices. A few minutes at most.`;
+  $("#emptyText").innerHTML = `Press <b>Full scan</b> to download ${esc(MKT.name)} prices from ${esc(MKT.source)}.`;
+  $("#indTitle").textContent = "· median return of each group · click a heading to sort, a row to list its symbols";
+  $("#rsTicker").placeholder = "e.g. " + (MKT.bench[0]?.[0] || "");
+  $("#pfHint").innerHTML = `Entry price and entry date are optional: with them the table shows each position's profit or loss and how long you have held it. <b>Acts like</b> = beta-weighted exposure: how many ${esc(MKT.unit)} of ${esc(MKT.bench[0]?.[0] || "the benchmark")} the whole portfolio behaves like, with each beta measured against it over the last year of daily closes. Values are in each instrument's own quote currency. The what-if table is a straight line. Nothing here connects to a broker or an exchange.`;
+}
+
 async function goLive(mode) {                        // leave the demo: the server restarts on real data, then the scan starts
   $("#btnGoLive").disabled = $("#btnGoQuick").disabled = true; $("#demoMsg").textContent = "Switching to real data…";
   const r = await api("/api/go_live", {}); if (r.error) { $("#demoMsg").textContent = r.error; return; }
-  for (let i = 0; i < 40; i++) { await new Promise(ok => setTimeout(ok, 1500));
+  for (let i = 0; i < 80; i++) { await new Promise(ok => setTimeout(ok, 1500));
     const s = await api("/api/settings").catch(() => null);
     if (s && !s.mock) { await api("/api/scan", {mode}); return location.reload(); } }
   $("#demoMsg").textContent = "The app did not come back: start it again with python3 run.py, then press Full scan.";
@@ -453,7 +512,7 @@ $("#rsRefresh").onclick = () => runResearch($("#rsTicker").value, true);
 $("#rsChart").onclick = () => { const t = $("#rsTicker").value.trim().toUpperCase(); if (t) openDrawer(t); };
 async function runResearch(t, refresh) {
   t = String(t || "").trim().toUpperCase(); if (!t) return;
-  $("#rsTicker").value = t; $("#rsInfo").textContent = "Loading… (about 12–15 requests the first time)"; $("#rsOut").innerHTML = "";
+  $("#rsTicker").value = t; $("#rsInfo").textContent = MKT.stocks ? "Loading… (about 12–15 requests the first time)" : "Loading…"; $("#rsOut").innerHTML = "";
   try { RES = await api("/api/research", {ticker: t, refresh: !!refresh}); } catch (e) { $("#rsInfo").textContent = "Failed: " + e; return; }
   $("#rsInfo").textContent = RES.error ? "" : `${RES.cached ? "cached · " : ""}fetched ${new Date(RES.generated).toLocaleString()}`;
   renderResearch();
@@ -464,6 +523,15 @@ function renderResearch() {
   const sec = (title, key, body) => `<div class="card"><h3>${title} <span class="muted">· ${esc(d.sources?.[key] || "no data")}</span></h3>${body}<p class="hint" style="margin-top:8px">Check yourself: ${links(key)}</p></div>`;
   const tbl = (head, rows) => rows.length ? `<div class="tablewrap" style="max-height:360px"><table class="grid"><thead><tr>${head.map(h => `<th class="${h[1] || ""}">${h[0]}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>` : `<p class="muted">Nothing returned.</p>`;
   if (d.error) { out.innerHTML = `<div class="card"><p class="neg">${esc(d.error)}</p><p class="hint">${Object.keys(d.links || {}).map(links).join(" · ")}</p></div>`; return; }
+  if (d.basic) {                    // a coin, a future or a currency pair: no company to research, so prices only
+    const r = d.row || {}, st = d.stage;
+    out.innerHTML = `<div class="card"><h3>${esc(d.ticker)} <span class="muted">${esc(d.name || "")}${d.group ? " · " + esc(d.group) : ""} · ${esc(MKT.source)}</span></h3>
+      <div class="kv"><span>Price</span><span>${px(r.price)} ${pct(r.chg)}</span><span>1 week</span><span>${pct(r.w1)}</span><span>1 month</span><span>${pct(r.m1)}</span><span>3 months</span><span>${pct(r.m3)}</span>
+      <span>6 months</span><span>${pct(r.m6)}</span><span>12 months</span><span>${pct(r.y1)}</span><span>52-week range</span><span>${px(r.low52)} – ${px(r.high52)}</span>
+      <span>Below the 52-week high</span><span>${r.from_high == null ? "–" : num(r.from_high, 1) + "%"}</span><span>Above the 20 / 50 / 200-day SMA</span><span>${["a20", "a50", "a200"].map(k => r[k] == null ? "–" : r[k] ? "yes" : "no").join(" / ")}</span>
+      <span>Stage (daily bars)</span><span>${st ? `${stageTag(st)} ${esc(st.name.split(" · ")[1])} · ${st.days} sessions` : "–"}</span></div>
+      <p class="hint" style="margin-top:8px">Company research (financials, estimates, analysts) only exists for stock markets. Press Chart for the candles. docs/SETUP.md explains how to add your own sources for this market.</p></div>`;
+    return; }
   const p = d.profile || {}, f = d.financials || {}, e = d.estimates || {}, o = d.ownership || {}, a = d.analysts || {}, st = d.stage, pr = d.price || {};
   const pc = v => v == null ? "–" : pct(v * 100, 1), big = v => v == null ? "–" : fmtBig(v);
   let h = `<div class="card"><h3>${esc(d.ticker)} <span class="muted">${esc(p.longName || p.shortName || "")}${p.industry ? " · " + esc(p.industry) : ""}</span></h3>
@@ -504,6 +572,9 @@ let CR = null;
 async function loadCredit() {
   if (CR) return;
   try { CR = await api("/api/credit"); } catch (e) { $("#crMsg").textContent = "Failed: " + e; return; }
+  $("#crDemo").innerHTML = CR.demo ? `<b>Example data.</b> The two gauges below show made-up readings so you can see the layout. ${CR.error ? `OpenBB could not load the real ones (${esc(CR.error)}). They need a free FRED API key: paste it in Settings → Data source.` : "Set Settings → Data source to OpenBB for real ones."} The ticker lookup above is real (Yahoo).`
+    : `Gauges: ${esc(CR.source || "")}. The ticker lookup above uses Yahoo.`;
+  $("#crDemo").classList.toggle("neg", !!CR.demo);
   $("#crGauges").innerHTML = (CR.gauges || []).map(g => `<div class="card"><div class="muted">${esc(g.name)} · ${esc(g.what)}</div>
     <div class="big">${g.value == null ? "–" : num(g.value, 2) + (g.unit === "%" ? "%" : " pts")} ${g.label ? `<span class="tag ${/Cheap/.test(g.label) ? "g" : /Rich/.test(g.label) ? "r" : "w"}">${esc(g.label)}</span>` : ""}</div>
     <div class="muted">${g.pct == null ? "" : `Higher than ${g.pct}% of days since ${esc(g.since)} · `}as of ${esc(g.asof || "–")}</div>
@@ -531,6 +602,7 @@ $("#crForm").onsubmit = e => { e.preventDefault(); crLookup(); };
 // ------------------------------------------------------------------ portfolio: positions typed in, beta-weighted delta, hedges
 let PF = null, PFE = null;
 async function loadPortfolio() { if (!PF) pfShow(await api("/api/portfolio")); }
+const bq = v => MKT.stocks || Math.abs(v) >= 100 ? 0 : 4;          // decimals for a quantity of the benchmark (0.3712 BTC)
 function pfShow(d) {
   PF = d;
   if (!PFE) PFE = (d.positions || []).map(p => ({und: p.und, kind: p.kind, side: p.qty < 0 ? "short" : "long", qty: Math.abs(p.qty), avg: p.avg ?? "", opened: p.opened ?? "", strike: p.strike ?? "", exp: p.exp ?? ""}));
@@ -538,23 +610,23 @@ function pfShow(d) {
   const t = d.totals;
   $("#pfMsg").innerHTML = d.error ? `<span class="neg">${esc(d.error)}</span>` : "";
   if (!t || !(d.positions || []).length) { $("#pfStats").innerHTML = `<div class="muted">Add your positions above and press Save.</div>`; ["#pfWhatif", "#pfHedges", "#pfTable"].forEach(q => $(q).innerHTML = ""); return; }
-  $("#pfStats").innerHTML = stat("Acts like", `${t.bwd > 0 ? "+" : ""}${num(t.bwd, 0)} SPY shares`, "beta-weighted delta", t.bwd > 0 ? "--good" : t.bwd < 0 ? "--bad" : null) +
-    stat("Market exposure", usd0(t.bwd_dollars), `SPY at $${num(t.spy, 2)}`) + stat("Positions' value", usd0(t.value), `${d.positions.length} positions`) + (t.pl == null ? "" : stat("Open profit / loss", `${t.pl >= 0 ? "+" : ""}${usd0(t.pl)}`, "positions with an entry price", t.pl >= 0 ? "--good" : "--bad")) + stat("Time decay", usd0(t.theta) + " / day", "options only, estimated");
+  $("#pfStats").innerHTML = stat("Acts like", `${t.bwd > 0 ? "+" : ""}${num(t.bwd, bq(t.bwd))} ${esc(t.bench)} ${esc(t.unit)}`, US ? "beta-weighted delta" : "beta-weighted exposure", t.bwd > 0 ? "--good" : t.bwd < 0 ? "--bad" : null) +
+    stat("Market exposure", usd0(t.bwd_dollars), `${esc(t.bench)} at ${px(t.spy)}`) + stat("Positions' value", usd0(t.value), `${d.positions.length} positions`) + (t.pl == null ? "" : stat("Open profit / loss", `${t.pl >= 0 ? "+" : ""}${usd0(t.pl)}`, "positions with an entry price", t.pl >= 0 ? "--good" : "--bad")) + (US ? stat("Time decay", usd0(t.theta) + " / day", "options only, estimated") : "");
   $("#pfWhatif").innerHTML = `<div class="kv">${d.whatif.map(w => `<span>Market ${w.move > 0 ? "+" : ""}${w.move}%</span><span class="${w.pl >= 0 ? "pos" : "neg"}">${w.pl >= 0 ? "+" : ""}${usd0(w.pl)}</span>`).join("")}</div>`;
   $("#pfHedges").innerHTML = d.hedges.map(h => `<div style="margin-bottom:10px"><b>${esc(h.title)}</b>${h.cost ? ` <span class="tag">≈ ${usd0(h.cost)}</span>` : ""}<div class="muted">${esc(h.detail)}</div></div>`).join("");
-  $("#pfTable").innerHTML = `<thead><tr><th class="l">Position</th><th class="l">Side</th><th>Quantity</th><th>Entry</th><th>Price</th><th>Profit / loss</th><th class="l">Opened</th><th>Beta</th><th>Delta</th><th>Delta (shares)</th><th>Acts like (SPY shares)</th><th>Value</th><th>Days left</th></tr></thead><tbody>` +
+  $("#pfTable").innerHTML = `<thead><tr><th class="l">Position</th><th class="l">Side</th><th>Quantity</th><th>Entry</th><th>Price</th><th>Profit / loss</th><th class="l">Opened</th><th>Beta</th><th>Delta</th><th>Delta (shares)</th><th>Acts like (${esc(t.bench)} ${esc(t.unit)})</th><th>Value</th><th>Days left</th></tr></thead><tbody>` +
     d.positions.map(p => p.error ? `<tr><td class="l">${esc(p.und)}</td><td colspan="12" class="l neg">${esc(p.error)}</td></tr>` :
-      `<tr><td class="l"><span class="tk">${esc(p.label)}</span></td><td class="l">${badge(p.qty < 0 ? "Short" : "Long", p.qty < 0 ? "r" : "g")}</td><td>${num(Math.abs(p.qty), 0)}</td><td>${p.avg != null ? num(p.avg, 2) : "–"}</td><td>${num(p.est ?? p.price, 2)}</td>
+      `<tr><td class="l"><span class="tk">${esc(p.label)}</span></td><td class="l">${badge(p.qty < 0 ? "Short" : "Long", p.qty < 0 ? "r" : "g")}</td><td>${num(Math.abs(p.qty), Number.isInteger(p.qty) ? 0 : 4)}</td><td>${p.avg != null ? px(p.avg) : "–"}</td><td>${px(p.est ?? p.price)}</td>
        <td>${p.pl == null ? "–" : `<span class="${p.pl >= 0 ? "pos" : "neg"}">${p.pl >= 0 ? "+" : ""}${usd0(p.pl)}</span> ${pct(p.pl_pct)}`}</td><td class="l">${p.opened ? `${esc(p.opened)} <span class="muted">${p.days_held}d</span>` : "–"}</td>
-       <td>${num(p.beta, 2)}</td><td>${p.delta != null ? num(p.delta, 2) : "1.00"}</td><td>${num(p.delta_sh, 0)}</td><td><b>${num(p.bwd, 1)}</b></td><td>${usd0(p.value)}</td><td>${p.dte ?? "–"}</td></tr>`).join("") + "</tbody>";
+       <td>${num(p.beta, 2)}</td><td>${p.delta != null ? num(p.delta, 2) : "1.00"}</td><td>${num(p.delta_sh, Number.isInteger(p.delta_sh) ? 0 : 4)}</td><td><b>${num(p.bwd, Math.max(1, bq(p.bwd)))}</b></td><td>${usd0(p.value)}</td><td>${p.dte ?? "–"}</td></tr>`).join("") + "</tbody>";
 }
 function pfEdit() {
   $("#pfEdit").innerHTML = `<thead><tr><th class="l">Ticker</th><th class="l">Type</th><th class="l">Long / short</th><th class="l" title="Shares, or option contracts">Quantity</th><th class="l" title="What you paid or received per share (per option share for options). Optional: used for profit and loss">Entry price</th><th class="l" title="The day you opened it. Optional">Entry date</th><th class="l">Strike</th><th class="l">Expiration</th><th></th></tr></thead><tbody>` +
-    (PFE.map((p, i) => `<tr data-i="${i}"><td class="l"><input type="text" data-f="und" value="${esc(p.und)}" style="width:90px;text-transform:uppercase" placeholder="AAPL" aria-label="Ticker"></td>
-      <td class="l"><select data-f="kind" aria-label="Type">${["stock", "call", "put"].map(k => `<option${k === p.kind ? " selected" : ""}>${k}</option>`).join("")}</select></td>
+    (PFE.map((p, i) => `<tr data-i="${i}"><td class="l"><input type="text" data-f="und" value="${esc(p.und)}" style="width:90px;text-transform:uppercase" placeholder="${US ? "AAPL" : esc(MKT.bench[0]?.[0] || "")}" aria-label="Ticker"></td>
+      <td class="l"><select data-f="kind" aria-label="Type">${(US ? ["stock", "call", "put"] : ["stock"]).map(k => `<option value="${k}"${k === p.kind ? " selected" : ""}>${US ? k : "spot"}</option>`).join("")}</select></td>
       <td class="l"><select data-f="side" aria-label="Long or short">${["long", "short"].map(k => `<option${k === p.side ? " selected" : ""}>${k}</option>`).join("")}</select></td>
-      <td class="l"><input type="number" data-f="qty" value="${esc(p.qty)}" min="0" step="1" style="width:90px" aria-label="Quantity"></td>
-      <td class="l"><input type="number" data-f="avg" value="${esc(p.avg)}" min="0" step="0.01" style="width:100px" aria-label="Entry price"></td>
+      <td class="l"><input type="number" data-f="qty" value="${esc(p.qty)}" min="0" step="any" style="width:90px" aria-label="Quantity"></td>
+      <td class="l"><input type="number" data-f="avg" value="${esc(p.avg)}" min="0" step="any" style="width:100px" aria-label="Entry price"></td>
       <td class="l"><input type="date" data-f="opened" value="${esc(p.opened)}" aria-label="Entry date"></td>
       <td class="l"><input type="number" data-f="strike" value="${esc(p.strike)}" step="0.5" style="width:90px" aria-label="Strike"${p.kind === "stock" ? " disabled" : ""}></td>
       <td class="l"><input type="date" data-f="exp" value="${esc(p.exp)}" aria-label="Expiration"${p.kind === "stock" ? " disabled" : ""}></td>
@@ -563,7 +635,7 @@ function pfEdit() {
     if (f === "rm") el.onclick = () => { PFE.splice(i, 1); pfEdit(); };
     else el.onchange = () => { PFE[i][f] = el.value; if (f === "kind") pfEdit(); }; });
 }
-$("#pfAdd").onclick = () => { PFE = PFE || []; PFE.push({und: "", kind: "stock", side: "long", qty: 100, avg: "", opened: "", strike: "", exp: ""}); pfEdit(); };
+$("#pfAdd").onclick = () => { PFE = PFE || []; PFE.push({und: "", kind: "stock", side: "long", qty: US ? 100 : 1, avg: "", opened: "", strike: "", exp: ""}); pfEdit(); };
 $("#pfSave").onclick = async () => { $("#pfMsg").textContent = "Calculating…"; const d = await api("/api/portfolio", {positions: PFE || []}); PFE = null; pfShow(d); toast("Portfolio saved"); };
 
 // ------------------------------------------------------------------ events calendar
@@ -727,8 +799,10 @@ async function loadInsiders(force) {
   $("#insStatus").textContent = "Loading…";
   try { INS.data = await api(`/api/insiders?days=${days}`); INS.loadedDays = days; } catch (e) { $("#insStatus").textContent = "Couldn't load insider data: " + e; return; }
   renderInsiders();
+  clearTimeout(INS.poll); if (INS.data.status?.loading) INS.poll = setTimeout(() => $("#tab-insiders").classList.contains("active") && loadInsiders(true), 6000);      // still fetching in the background
 }
-const insStatusText = () => `<b class="neg">Example data.</b> These trades and names are made up to show what the tab looks like; nothing is downloaded. See <code>scanner/insiders.py</code> to plug in a real source.`;
+const insStatusText = d => d && !d.demo ? `Company insiders' open-market purchases and sales through ${esc(d.via || "OpenBB")}${d.status?.covered ? `, for your watchlist and the strongest stocks in the scan (${d.status.covered} tickers)` : ""}. Type a ticker for any other stock. No Congress trades: neither source has a feed for them.${d.status?.loading ? ` <b>Loading ${d.status.loading} more…</b>` : ""}${d.status?.error ? ` <span class="neg">${esc(d.status.error)}</span>` : ""}`
+  : `<b class="neg">Example data.</b> These trades and names are made up to show what the tab looks like; nothing is downloaded. See <code>scanner/insiders.py</code> to plug in a real source.`;
 function insSyncInputs() {
   $("#insSrc").value = INSF.src; $("#insDays").value = String(INSF.days); $("#insSide").value = INSF.side;
   $("#insMin").value = INSF.min || ""; $("#insScan").checked = !!INSF.scan;
@@ -853,5 +927,5 @@ syncFilters();
   showTab(q.get("tab") || store.get("tab", "screens"));
   if (q.get("t")) runResearch(q.get("t"));
 })();
-window.APP = {$, $$, api, esc, num, pct, plot, stat, toast};
+window.APP = {$, $$, api, esc, num, pct, plot, stat, toast, MKT};
 })();

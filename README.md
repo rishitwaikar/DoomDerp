@@ -1,29 +1,44 @@
-# DoomDerp Stock Screener
+# DoomDerp
 
-A local dashboard for stocks or digital assets that runs on your own computer, in your browser, on free data.
-No account, no API key, no cloud: prices, fundamentals and option chains come from Yahoo Finance.
+**An open-source market terminal that runs on your own computer.** Seven markets, rule-based bots with an honest
+backtest scorecard, an options designer, a 3D volatility surface, value analysis, a notes graph with an AI assistant,
+and about 1,100 data commands from some twenty public sources through OpenBB. It opens in your browser, uses free data,
+and needs no account and no API key.
 
 It only listens on `127.0.0.1`. Nothing in it can place a trade.
 
-![Screens: ranks, the stock panel with daily moves and fundamentals](docs/screens.png)
+![Screens: every stock ranked, with the chart, daily moves and fundamentals of the one you click](docs/screens.png)
 
-| Market | Options | Notes |
+| Volatility surface | Bot backtest scorecard | Notes graph |
 |---|---|---|
-| ![Market](docs/market.png) | ![Options](docs/options.png) | ![Notes](docs/notes.png) |
+| ![Volatility](docs/volatility.png) | ![Bot backtest](docs/bot-backtest.png) | ![Notes](docs/notes.png) |
+| **Value analysis** | **Options designer** | **OpenBB data** |
+| ![Value](docs/value.png) | ![Options](docs/options.png) | ![OpenBB](docs/openbb.png) |
+| **Market breadth** | **Commodities** | **Portfolio hedging** |
+| ![Market](docs/market.png) | ![Commodities](docs/commodities.png) | ![Portfolio](docs/portfolio.png) |
 
-*Screenshots show the built-in demo data (`SCANNER_MOCK=1`).*
+*Every screenshot shows the built-in demo data (`SCANNER_MOCK=1`): made-up companies and prices.*
 
 ## Start it
 
-You need Python 3.9 or newer (`python3 --version`).
+You need Python 3.9 or newer (`python3 --version`); 3.12 or newer gets you every optional part.
 
 ```bash
 git clone https://github.com/rishitwaikar/DoomDerp.git && cd DoomDerp
 python3 run.py
 ```
 
-`run.py` is a short, standard-library-only launcher: the first time it creates a private environment (`.venv`) and
-installs `yfinance`, `pandas`, `numpy` and `requests`, then it starts the app and opens **http://127.0.0.1:8765**.
+`run.py` is a short, standard-library-only launcher. The first time, it creates a private environment (`.venv`),
+installs `yfinance`, `pandas`, `numpy` and `requests`, and then tries three optional packages. Each is a large download,
+tried once, and the app starts without any that fail:
+
+| Optional package | What it adds | Needs Python |
+|---|---|---|
+| [OpenBB](https://github.com/openbq-org/OpenBB) | the OpenBB tab, real Insiders and Credit data, another route for prices | 3.10 |
+| [edgartools](https://github.com/dgunning/edgartools) | financials, value ratios and insider trades from SEC filings | 3.11 |
+| [NautilusTrader](https://github.com/nautechsystems/nautilus_trader) | the NautilusTrader tab in the Bot market | 3.12 |
+
+Then it starts the app and opens **http://127.0.0.1:8765**.
 
 **The first time, you see demo data**: a few hundred made-up companies with made-up prices, so every tab works
 within seconds and you can click around. A bar at the top says so. Press **Load the real market** there when you are
@@ -36,23 +51,66 @@ header) downloads only the 200 largest companies, which takes a minute or two.
 - Quit with Ctrl+C. Another port: `PORT=9000 python3 run.py`.
 - Back to the demo at any time: `SCANNER_MOCK=1 python3 run.py` (Windows: `set SCANNER_MOCK=1` first). Demo files live in
   `data/demo/` and never mix with real data.
+- Switching market or data source restarts the app. With OpenBB on, that takes up to a minute; the page waits and reloads itself.
+
+## Markets
+
+The menu next to the title switches the whole app. Each market has its own symbols, price cache, notes, portfolio and
+benchmarks, and opens on demo data until you press **Load the real market**.
+
+| Market | What is scanned | Prices |
+|---|---|---|
+| US Stock Market | every US-listed stock | Yahoo Finance |
+| UK Stock Market (FTSE) | about 80 large London-listed companies | Yahoo Finance |
+| Indian Stock Market (NSE) | about 70 large NSE-listed companies | Yahoo Finance |
+| Crypto | the 150 most-traded USDT pairs | Binance public API |
+| Commodities | 28 futures (metals, energy, grains, softs, livestock) | Yahoo Finance |
+| Forex | 34 currency pairs | Yahoo Finance |
+| Bot | the price caches of the markets above | none of its own |
+
+Adding your own (another exchange, a watchlist, another crypto venue) is one entry in `scanner/markets.py`:
+[the guide](docs/SETUP.md#12-markets-the-menu-at-the-top-and-adding-your-own) walks through it.
+
+## The Bot market
+
+![Bot screens: what each rule would hold today](docs/bot-screens.png)
+
+Bot runs rule-based strategies on the daily prices of the markets you tick. **All backtesting lives here**, so every
+strategy from every market faces the same tests. No orders are ever placed.
+
+- **Eight rules:** z-score mean reversion, pairs trading, moving-average crossover, time-series momentum,
+  cross-sectional momentum, stocks near one-year highs, the benchmark above its 200-bar average, and buy-and-hold of a
+  basket you list.
+- **Screens** shows what a rule would hold today and why. **Backtest this** runs the same rule and markets through the scorecard.
+- **Backtest** replays the rule after costs and says how much to believe the result: t-statistics, an honest range for
+  the Sharpe ratio, the chance the true Sharpe is above zero, and a count of how many variants you have tried. A
+  strategy "qualifies" only if it clears all nine gates.
+- **Paper deploy** runs a rule forward on pretend money and shows what it is doing right now, with a kill switch.
+- **NautilusTrader** runs that engine's example strategy on one cached symbol, order by order.
+- **Hummingbot** shows whether Docker and Hummingbot are installed, the commands to start a paper bot, and a
+  market-maker quote calculator. Hummingbot runs in Docker, so `run.py` cannot install it for you.
+- **Notes** opens with 99 notes on the maths behind all of it.
 
 ## Tabs
 
-| Tab | What it does | Data |
-|---|---|---|
-| **Notes** | Your Markdown notes (`vault/`) as a 3D graph. Search, add notes, keep a watchlist, and ask an AI model about your notes with your own API key. | local files |
-| **Screens** | Two views. **Ranks**: every stock ranked 1–99 on returns over 1, 3, 6, 12 months, 12-1 momentum and dollar volume; tick the ranks to sort by. **Stage Analysis**: the four-stage cycle on daily bars. Click a stock for its chart, daily moves % and fundamentals. | Yahoo |
-| **Market** | SPY, QQQ, DIA, IWM against their 10 / 21 / 50 / 200-day SMAs, the VIX, breadth (share of stocks above their 20 / 50 / 200-day SMAs), industries. | Yahoo |
-| **Calendar** | CPI, jobs, FOMC, holidays, mega-cap earnings and the earnings of your top stocks. | official schedules in `scanner/events.py`, Yahoo |
-| **Insiders** *(hidden by default)* | A layout with made-up example trades, ready for you to plug a real source into `scanner/insiders.py`. | example data |
-| **Backtest** | Two plain strategy templates against SPY (stocks near 52-week highs; SPY above its 200-day SMA), on the scan's prices or a 10-year download. | Yahoo |
-| **Credit** *(hidden by default)* | One company's textbook credit ratios, plus two gauges that show example figures only. | Yahoo, example data |
-| **Options** | Position designer: pick a strategy, edit the legs, see the payoff, break-evens, chance of profit and Greeks, with the price chart and strikes underneath. | Yahoo option chains |
-| **Portfolio** | Type in your positions; get the beta-weighted delta (how many SPY shares it all behaves like) and ways to hedge it. | Yahoo |
-| **Search** | One ticker: financials, estimates, headlines, short interest, holders, analyst changes, with the source of each section. | Yahoo |
+The US stock market has every tab. Other markets show the ones their data supports.
 
-Tabs can be shown or hidden in **Settings → Tabs**; Insiders and Credit start hidden.
+| Tab | What it does | Markets | Data |
+|---|---|---|---|
+| **Notes** | Your Markdown notes as a 3D graph. Search, add notes, keep a watchlist, and ask an AI model about your notes, the scan or the web, with your own API key. | all | local files |
+| **Screens** | **Ranks**: every symbol ranked 1–99 on returns over 1, 3, 6, 12 months, 12-1 momentum and dollar volume. **Stage Analysis**: the four-stage cycle on daily bars. Click a row for its chart, daily moves and fundamentals. | all but Bot | Yahoo, Binance |
+| **Market** | The benchmarks against their moving averages, the volatility index, breadth, and groups. | all but Bot | Yahoo, Binance |
+| **Calendar** | CPI, jobs, FOMC, holidays, and earnings of your top stocks. | all but Bot | schedules in `scanner/events.py`, Yahoo |
+| **Value** | A list of stocks against six plain cheapness and safety checks, with a sample portfolio (an example, not a recommendation). **Backtest on Bot** tests the list as an equal-money basket. | US, UK, India | Yahoo; SEC filings on US |
+| **Options** | Position designer: pick a strategy, edit the legs, see the payoff, break-evens, chance of profit and Greeks. | US | Yahoo option chains |
+| **Volatility** | A map of the most-traded stocks coloured by how much each has moved lately, by sector. On the US market, also one stock's implied-volatility surface in 3D with its term structure and skew. | US, UK, India | the scan's prices; Yahoo option chains |
+| **Portfolio** | Type in your positions; get the beta-weighted delta and ways to hedge it. | all but Bot | Yahoo |
+| **OpenBB** | Lists and runs every command of the OpenBB packages on your computer. Without any key: the SEC, the CFTC, the US Treasury, Federal Reserve banks, the ECB, the IMF, the OECD, FINRA, Deribit, TMX, Fama-French, USDA and JODI. Results are a table, a chart and a CSV; option surfaces are drawn in 3D. | all but Bot, with OpenBB as the data source | OpenBB |
+| **Insiders** *(hidden by default)* | Company insiders' open-market purchases and sales. Example trades until the data source is OpenBB or an SEC identity is saved in Settings. | US | example data, or SEC filings through OpenBB or edgartools |
+| **Credit** *(hidden by default)* | One company's textbook credit ratios, plus market gauges. Example figures until the data source is OpenBB with your own free FRED key. | US | Yahoo, or FRED through OpenBB |
+| **Search** | One ticker: financials, estimates, headlines, short interest, holders, analyst changes. With an SEC identity saved in Settings, financials come from company filings (8 to 12 quarters). | all but Bot | Yahoo; SEC filings on US |
+
+Tabs can be shown or hidden in **Settings → Tabs**.
 
 ## Good to know about the data
 
@@ -60,10 +118,14 @@ Tabs can be shown or hidden in **Settings → Tabs**; Insiders and Credit start 
   for personal use, it can break when Yahoo changes something (update it with `.venv/bin/pip install -U yfinance`), and you are
   responsible for following Yahoo's terms. Option quotes are delayed about 15 minutes.
 - There is no live feed: real-time prices only come from a brokerage or market-data API with your own key.
-  [The guide](docs/EXTENDING.md#11-live-data) shows where to plug one in.
+  [The guide](docs/SETUP.md#11-live-data) shows where to plug one in.
 - All Yahoo requests share one limiter: a steady rate with jitter, an hourly cap, and automatic cool-downs when Yahoo
   answers "Too Many Requests". Three speeds in Settings.
 - The stock list comes from Nasdaq's public screener (Yahoo's screener as fallback).
+- Crypto uses Binance's public market-data endpoints (`api.binance.com`, then `api.binance.us`); no key, but it is not offered in every country.
+- Optional: **Settings → Data source** can route daily prices through [OpenBB](https://github.com/openbq-org/OpenBB) and any provider it supports, and makes the Credit gauges (FRED, with your own free key) and the Insiders tab (company filings) real. `run.py` installs it for you; nothing uses it until you switch it on: see [the guide](docs/SETUP.md#13-openbb-prices-credit-and-insiders).
+- Two themes in **Settings → Theme**: EvilCharts (the default: black, green and red) and Doomderp (amber on black). The screenshots above show EvilCharts.
+- **No data is shipped with this project.** Every source is contacted from your own computer, under that source's terms, and what you download stays in `data/`. See [Your data, your responsibility](docs/SETUP.md#0-your-data-your-responsibility).
 - Everything downloaded is cached in `data/`, which is git-ignored. Delete the folder to start fresh.
 - Already have daily prices? Save them as `data/prices.pkl.import` (a pickled `{ticker: DataFrame}` with Open, High, Low, Close, Volume columns and a date index). The next start uses it and computes every tab from it without the full download.
 
@@ -81,6 +143,11 @@ In the Notes tab, type a question and press **Ask AI**. The app picks the best-m
 ranking, sends them with your question to that provider only, and shows the answer with the notes it used. The key
 stays in `data/settings.json` and usage is billed to your account with the provider. Add a provider in
 `scanner/assistant.py` (one function, registered in `PROVIDERS`).
+
+Three switches next to the question box decide what the model may use, each on its own: **Notes** (your best-matching
+notes are sent with the question), **Scanner** (figures from the last scan: the market summary, the strongest symbols
+and any symbol you name) and **Internet** (the provider's own web search; works with Anthropic, OpenAI itself and
+Gemini, and the provider may bill searches separately). With all three off it is a plain chat.
 
 ## Optional: Telegram messages you build yourself
 
@@ -105,16 +172,22 @@ BLOCKS["gaps"] = ("Stocks up 8% or more today", b_gaps)
 
 It shows up in Settings by itself.
 
-## Make it yours
+## Set it up and make it yours
 
-**[docs/EXTENDING.md](docs/EXTENDING.md)** has step-by-step recipes, written for people and for coding assistants:
-add your own screen, connect a broker to the Portfolio tab, replace the example data in Insiders and Credit, get
-deeper financials in Search, understand how notes connect in the graph, build Telegram blocks, make a new theme,
-add backtests and AI providers, and connect live prices from a broker or data service.
+**The quickest way to tailor it: point an AI coding assistant at this folder.** Open the folder, wherever you
+installed it, in an assistant that can read and edit files and run commands (Claude Code, Cursor, Copilot, Codex or
+similar), tell it to read `README.md` and `docs/SETUP.md`, and say what you want changed. The code and the guide are
+written to be followed that way.
 
-**Not only US stocks.** The engine just needs a list of symbols and daily bars, so the same screener can run on
-crypto and other digital assets, or on shares listed on any exchange in the world, once you adapt it to what you
-trade: [Other markets](docs/EXTENDING.md#12-other-markets-crypto-and-stocks-on-any-exchange) lists exactly what to change.
+
+**[docs/SETUP.md](docs/SETUP.md)** has step-by-step instructions, written for people and for coding assistants:
+turn on real Credit data (FRED) and Insiders data (company filings) on your own computer through OpenBB, add your own
+market or screen, connect a broker to the Portfolio tab, get deeper financials in Search, understand how notes
+connect in the graph, build Telegram blocks, make a new theme, add backtests and AI providers, and connect live
+prices from a broker or data service.
+
+**Not only US stocks.** The Markets menu already covers crypto, commodities and forex, and
+[Markets](docs/SETUP.md#12-markets-the-menu-at-the-top-and-adding-your-own) shows how to add any other exchange.
 
 ## Layout
 
@@ -122,22 +195,31 @@ trade: [Other markets](docs/EXTENDING.md#12-other-markets-crypto-and-stocks-on-a
 run.py                 launcher (creates .venv, installs requirements, starts app.py)
 app.py                 local web server and every /api route
 scanner/
-  sources.py           Nasdaq stock list, Yahoo prices / fundamentals / option chains, mock data
+  markets.py           the Markets menu: US, UK and Indian stocks, crypto (Binance), commodities, forex, Bot; add your own here
+  sources.py           Nasdaq stock list, Yahoo prices / fundamentals / option chains, optional OpenBB prices, mock data
   engine.py            the scan: download, cache, metrics, settings
   metrics.py           one row of figures per stock, percentile ranks, index and VIX summaries
   stage.py             stage analysis on daily bars (thresholds at the top of the file)
   breadth.py           share of stocks above their moving averages
-  backtest.py          strategies: add a score function and register it in STRATEGIES
+  quant.py             the Bot market's maths: returns, volatility, significance, regression, risk, backtest honesty
+  bots.py              the Bot market: eight rule-based bots, their backtest engine and the paper bots
+  nautilus.py          NautilusTrader's example strategy on a cached symbol (optional)
+  value.py             the Value tab: six checks and the sample portfolios
+  filings.py           financials and value ratios from SEC filings through edgartools (optional)
   options.py           Yahoo chain -> implied volatility, deltas, the designer's data
   portfolio.py         beta-weighted delta and hedge ideas
-  credit.py            company credit ratios (Yahoo), example gauges
+  credit.py            company credit ratios (Yahoo), the gauges (example, or built from FRED series)
+  obbdata.py           Credit and Insiders through OpenBB (optional)
+  obbx.py              the OpenBB tab: lists and runs every installed OpenBB command (optional)
   research.py          the Search tab
-  insiders.py          example insider trades (replace with a real source)
+  insiders.py          example insider trades, and the mapper for real ones
   events.py            the calendar's official dates (update yearly)
   vault.py             the notes folder as a graph, keyword search
   assistant.py         the AI providers (Anthropic, OpenAI-compatible, Gemini)
   telegram.py          the bot, blocks, schedules
-static/                the dashboard: plain HTML, CSS and JavaScript, no build step
+static/                the dashboard: plain HTML, CSS and JavaScript, no build step (two themes, fonts/)
+docs/SETUP.md          connecting data sources yourself, and every extension recipe
+docs/bot-notes/        the Bot market's starter notes (copied into vault-bot/ on first use)
 vault/                 your notes (git-ignored except the two starter notes)
 tests/selfcheck.sh     offline self-checks of the maths
 ```
@@ -161,23 +243,42 @@ your version (for stocks or any other market):
 2. say in your README that it is based on this project, and
 3. note which parts you changed.
 
-Fixes and new recipes for [docs/EXTENDING.md](docs/EXTENDING.md) are welcome as pull requests. Please run
+Fixes and new recipes for [docs/SETUP.md](docs/SETUP.md) are welcome as pull requests. Please run
 `bash tests/selfcheck.sh` first, and never commit anything from `data/` (it is git-ignored for a reason: it holds
 your keys and tokens).
 
 ## Acknowledgements
 
-This project stands on other people's work:
+**DoomDerp would not have been possible without:**
+
+- **[OpenVibes](https://openvibes.si) and Khairallah AL-Awady**, whose [Quant Math reference](https://openvibes.si/quant-math) is the
+  backbone of the Bot market: which formulas a trading bot needs, in what order, and when it uses each one. The 70 quant
+  notes, `scanner/quant.py` and `scanner/bots.py` follow its structure and numbering; the wording and code were written
+  for this project, and every note links back to the entry it follows. Read the original for the derivations.
+- **[OpenBB](https://github.com/openbq-org/OpenBB)**, the open data platform behind the optional data source, the real Credit gauges and the Insiders tab.
+- **[EvilCharts](https://github.com/legions-developer/evilcharts)**, whose look the default theme is modelled on.
+- **The authors of the papers** these methods come from, among them Kelly, Thorp, Engle, the RiskMetrics group, Rockafellar and
+  Uryasev, Gatev, Goetzmann and Rouwenhorst, Moskowitz, Ooi and Pedersen, Avellaneda and Stoikov, Cont, Kukanov and Stoikov,
+  Bouchaud, Lo, and Bailey and López de Prado. The Bot market's "Further reading" note lists them.
+
+This project also stands on:
 
 - [yfinance](https://github.com/ranaroussi/yfinance) (Apache 2.0) for access to Yahoo Finance data.
 - [pandas](https://pandas.pydata.org/), [NumPy](https://numpy.org/) and [Requests](https://requests.readthedocs.io/).
 - [three.js](https://threejs.org/) and [3d-force-graph](https://github.com/vasturiano/3d-force-graph) (MIT) for the Notes graph;
   their licences are in [`static/notes/vendor/LICENSES.txt`](static/notes/vendor/LICENSES.txt).
-- [edgartools](https://github.com/dgunning/edgartools) (MIT), the library the guide recommends for deeper financials. It is not bundled.
+- [edgartools](https://github.com/dgunning/edgartools) (MIT) by Dwight Gunning, which reads company filings from the SEC's EDGAR system for the Search tab's deeper financials, the Value tab's ratios and, without OpenBB, the Insiders tab. It is optional: `run.py` installs it from PyPI on your computer, no copy is in this repository, and it only runs once you save your own SEC identity in Settings.
+- [NautilusTrader](https://github.com/nautechsystems/nautilus_trader) (LGPL-3.0) by Nautech Systems, behind Markets → Bot → NautilusTrader. Optional and installed by `run.py` the same way; DoomDerp calls it and includes none of its code.
+- [Hummingbot](https://github.com/hummingbot/hummingbot) (Apache 2.0) by the Hummingbot Foundation. Markets → Bot → Hummingbot shows how to install it and explains its quoting maths; DoomDerp does not bundle or control it.
 - Nasdaq's public stock screener for the list of US stocks.
+- OpenBB (above), which can be chosen as the price source. It is optional: `run.py` installs it from PyPI on your computer, no copy is in this repository, and its licence is in its own repository.
+- Binance's public market-data API for crypto prices.
+- EvilCharts (above) is MIT-licensed; no code from it is included.
+- [Geist](https://github.com/vercel/geist-font) by Vercel (SIL Open Font License 1.1), the default theme's typeface; the fonts and their licence are in [`static/fonts/`](static/fonts/OFL.txt).
+- FRED (Federal Reserve Bank of St. Louis) and the SEC's EDGAR system, which OpenBB can reach for the Credit and Insiders tabs. This product can use the FRED API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.
 - Stan Weinstein, whose four-stage model of a stock's cycle the Stage Analysis screen approximates.
 
-**Not affiliated.** This project is not affiliated with, endorsed by or sponsored by Yahoo, Nasdaq, Telegram, Anthropic,
+**Not affiliated.** This project is not affiliated with, endorsed by or sponsored by Yahoo, Nasdaq, Binance, OpenBB, Telegram, Anthropic,
 OpenAI, Google or any other company named here. All trademarks belong to their owners. Market data belongs to its
 providers: it is fetched to your own computer for your personal use, and you are responsible for following each
 provider's terms of service. Nothing here is investment advice.
@@ -195,5 +296,5 @@ Apache License 2.0, see [LICENSE](LICENSE).
 You may use, change and redistribute this, including commercially and for other markets or asset classes (crypto,
 futures, FX, other countries). If you do, the license requires you to **keep the [NOTICE](NOTICE) file**, which credits
 the original project, keep the copyright notices, and say which files you changed. A visible credit such as
-"based on DoomDerp Stock Screener" with a link to this repository in your README or about page is appreciated.
+"based on DoomDerp" with a link to this repository in your README or about page is appreciated.
 

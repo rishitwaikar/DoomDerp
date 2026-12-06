@@ -133,7 +133,11 @@ def payload(t, limiter, df=None, name=None, earn=None, want=()):
     near = min((e for e in exps if e["atm"]), key=lambda e: abs(e["dte"] - 30), default=None)
     out.update(spot=round(spot, 3), exps=exps, iv=near["atm"] if near else None)
     if not exps:
-        out["notes"].append(f"Yahoo lists no options for {t}.")
+        why = sources.OPTION_ERRORS.get(t)
+        out["notes"].append(f"No option chain came back for {t}." + (f" Reason: {why}." if why else " Yahoo lists no options for it.")
+                            + ("" if sources.OPENBB or sources.MOCK else " With Settings > Data source set to OpenBB, the app also tries Cboe's delayed chain."))
+    elif t in sources._OBB_CHAINS:
+        out["notes"].append("Yahoo returned no chain, so these quotes are Cboe's delayed feed through OpenBB.")
     out["notes"].append("Yahoo option quotes are delayed about 15 minutes; outside market hours the last trade stands in for a missing bid/ask.")
     with _LOCK:
         _CACHE[t] = (time.time(), out, {e["exp"] for e in exps} | set(want))

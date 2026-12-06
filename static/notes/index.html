@@ -3,9 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Notes · DoomDerp Stock Screener</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='none' stroke='%23f39f41' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23f39f41'/%3E%3C/svg%3E">
+<title>Notes · DoomDerp</title>
+<link rel="icon" id="fav" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='none' stroke='%23f39f41' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23f39f41'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/static/notes/notes.css">
+<script>(function () { var t = "evil"; try { if (localStorage.getItem("dd_theme") === "doomderp") t = "doomderp"; } catch (e) {} document.documentElement.dataset.theme = t; if (t === "evil") { var f = document.getElementById("fav"); f.href = f.href.replace("%23f39f41", "%234caf50"); } })();</script>
 </head>
 <body class="graph-mode doomderp">
 <div class="grid-bg" aria-hidden="true"></div>
@@ -53,7 +54,11 @@
       <form class="bar" id="ask">
         <input id="q" autocomplete="off" placeholder="Search your notes, or ask the AI a question…" maxlength="600">
         <span class="gcount" id="gCount"></span>
-        <label class="dim small" title="Also send the last scan's market summary (indexes, VIX, breadth)" style="white-space:nowrap"><input type="checkbox" id="askMkt"> + market</label>
+        <span class="dim small" id="askUse" style="white-space:nowrap" title="What the AI may use for its answer">
+          <label title="Send your best-matching notes with the question"><input type="checkbox" id="askNotes" checked> Notes</label>
+          <label title="Send figures from the last scan: the market summary, the strongest symbols, and any symbol you name"><input type="checkbox" id="askScan"> Scanner</label>
+          <label title="Let the AI provider search the web (Anthropic, OpenAI or Gemini). The provider runs the searches"><input type="checkbox" id="askWeb"> Internet</label>
+        </span>
         <button class="btn sm" type="button" id="askBtn">Ask AI</button>
       </form>
     </div>

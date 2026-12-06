@@ -1,0 +1,163 @@
+/* EvilCharts theme, the default (Settings > Theme): black with green (#4caf50) and red (#e91e63), rounded cards, pill tabs,
+   Geist type. Loaded INSTEAD of doomderp.css by the small script at the top of static/index.html.
+   The look is modelled on EvilCharts (github.com/legions-developer/evilcharts, MIT); no code from it is included. */
+
+/* Geist (Vercel, SIL Open Font License), bundled so it works offline */
+@font-face { font-family:"Geist"; src:url("/static/fonts/Geist-Variable.woff2") format("woff2"); font-weight:100 900; font-display:swap; }
+@font-face { font-family:"Geist Mono"; src:url("/static/fonts/GeistMono-Variable.woff2") format("woff2"); font-weight:100 900; font-display:swap; }
+
+:root:root:root, :root:root:root:not([data-theme="light"]) {
+  --page:#000000; --surface:#0a0a0a; --surface-2:#151515; --line:#1f1f1f; --line-2:#363636;
+  --ink:#ececec; --ink-2:#b4b4b4; --muted:#8a8a8a; --fig:#f2f2f2;
+  --accent:#4caf50; --accent-ink:#000000; --accent-soft:rgba(76,175,80,.12);
+  --good:#5cc560; --good-mark:#4caf50; --good-soft:rgba(76,175,80,.14);
+  --bad:#f0507f; --bad-mark:#e91e63; --bad-soft:rgba(233,30,99,.14);
+  --warn:#e8c547; --warn-soft:rgba(232,197,71,.12);
+  --s1:#42a5f5; --s2:#26c6da; --s3:#4caf50; --s4:#e91e63; --s7:#b39ddb;
+  --shadow:0 10px 40px -12px rgba(0,0,0,.9), 0 0 0 1px rgba(76,175,80,.025);
+  --radius:12px;
+  color-scheme:dark;
+}
+
+html, body {
+  background:var(--page) !important; color:var(--ink);
+  font:400 13px/1.5 "Geist", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif !important;
+  font-variant-numeric:tabular-nums; -webkit-font-smoothing:antialiased;
+}
+body {
+  background:
+    radial-gradient(1100px 480px at 10% -12%, rgba(76,175,80,.10), transparent 60%),
+    radial-gradient(800px 380px at 100% 0%, rgba(233,30,99,.035), transparent 60%),
+    #000 !important;
+  background-attachment:fixed !important;
+}
+button, input, select, textarea { font-family:inherit !important; }
+h1, h2, h3, h4 { font-family:inherit; font-weight:600; letter-spacing:-.015em; }
+code, .mono { font-family:"Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+b, strong { color:var(--fig); font-weight:600; }
+
+/* ---------- header ---------- */
+.top { background:rgba(0,0,0,.72) !important; backdrop-filter:blur(12px) saturate(1.4); border-bottom:1px solid var(--line); }
+.top h1 { color:var(--ink); font-weight:650; letter-spacing:-.02em; }
+.top .sub { color:var(--muted); }
+
+/* ---------- tabs: segmented pills, active = green ---------- */
+.tabs { background:transparent !important; border-bottom:1px solid var(--line); gap:4px; padding:8px 18px !important; }
+.tabs button {
+  color:var(--ink-2); border:1px solid transparent !important; border-radius:999px !important; padding:5px 14px !important;
+  background:transparent; font-weight:500; transition:background .15s, color .15s;
+}
+.tabs button:hover { color:var(--ink); background:var(--accent-soft); }
+.tabs button.active { background:var(--accent) !important; color:#000 !important; font-weight:600;
+  box-shadow:0 0 0 1px rgba(76,175,80,.4), 0 0 18px rgba(76,175,80,.25); }
+
+/* ---------- cards ---------- */
+.card {
+  background:linear-gradient(180deg, rgba(76,175,80,.025), rgba(76,175,80,0) 40%), var(--surface) !important;
+  border:1px solid var(--line) !important; border-radius:var(--radius) !important; box-shadow:var(--shadow);
+}
+.card > h3:first-child { color:var(--ink); font-size:14px; font-weight:600; letter-spacing:-.01em; }
+.card > h3:first-child .muted { color:var(--muted); font-weight:400; }
+.card h4 { color:var(--ink-2); font-size:13px; font-weight:500; }
+.hint, .muted { color:var(--muted); }
+
+/* ---------- buttons ---------- */
+.btn {
+  background:var(--surface-2); border:1px solid var(--line-2); color:var(--ink); border-radius:8px !important;
+  font-weight:500; transition:background .15s, border-color .15s, transform .05s;
+}
+.btn:hover { background:#1d1d1d; border-color:rgba(76,175,80,.5); }
+.btn:active { transform:translateY(1px); }
+.btn.primary { background:var(--accent); color:#000; border-color:var(--accent); font-weight:600; }
+.btn.primary:hover { background:#6fc773; }
+.btn.ghost { background:transparent; border-color:transparent; color:var(--ink-2); }
+.btn.ghost:hover { color:var(--ink); background:var(--accent-soft); }
+
+/* ---------- chips ---------- */
+.chip { background:transparent; border:1px solid var(--line-2); color:var(--ink-2); border-radius:999px !important; font-weight:500; }
+.chip:hover { color:var(--ink); background:var(--accent-soft); border-color:rgba(76,175,80,.45); }
+.chip.on { background:var(--accent); color:#000; border-color:var(--accent); box-shadow:none; font-weight:600; }
+
+/* ---------- inputs ---------- */
+input[type=text], input[type=number], input[type=password], input[type=search], input:not([type]), select, textarea {
+  background:#0d0d0d !important; color:var(--fig) !important; border:1px solid var(--line-2) !important; border-radius:8px !important;
+}
+input:focus, select:focus, textarea:focus { outline:none; border-color:var(--accent) !important; box-shadow:0 0 0 3px rgba(76,175,80,.18); }
+input::placeholder { color:#6b6b6b; }
+select option { background:#151515; color:var(--fig); }
+input[type=checkbox], input[type=radio] { accent-color:var(--accent); }
+.filters { background:var(--surface) !important; border:1px solid var(--line) !important; border-radius:var(--radius) !important; }
+.filters label, .form label, label { color:var(--ink-2); }
+
+/* ---------- tables ---------- */
+.tablewrap { border:1px solid var(--line) !important; border-radius:var(--radius) !important; background:var(--surface) !important; overflow:auto; }
+.grid { background:transparent; }
+.grid th { background:var(--surface) !important; color:var(--ink-2) !important; font-weight:500; border-bottom:1px solid var(--line-2) !important;
+  font-size:11.5px; letter-spacing:0; }
+.grid td { color:var(--fig); border-bottom:1px solid var(--line) !important; }
+.grid td.l { color:var(--ink-2); } .grid .tk { color:var(--fig); }
+.grid .tk { font-weight:600; }
+.grid .nm { color:var(--muted); }
+.grid tbody tr { transition:background .1s; }
+.grid tbody tr:hover td { background:rgba(76,175,80,.06) !important; }
+.grid tr.sel td { background:rgba(76,175,80,.12) !important; }
+.pos { color:var(--good) !important; }
+.neg { color:var(--bad) !important; }
+
+/* badges */
+.ma, .tag, .score i { border-radius:6px !important; }
+.ma.y { background:rgba(76,175,80,.12); color:var(--good); }
+.ma.n { background:rgba(233,30,99,.12); color:var(--bad); }
+.tag { background:var(--surface-2); color:var(--fig); border:1px solid var(--line-2); }
+.tag.g { background:rgba(76,175,80,.15); color:#8ed891; border-color:rgba(76,175,80,.35); }
+.tag.r { background:rgba(233,30,99,.15); color:#f48fb1; border-color:rgba(233,30,99,.35); }
+.tag.w { background:rgba(232,197,71,.14); color:#f2dc8a; border-color:rgba(232,197,71,.4); }
+.tag.b { background:rgba(58,139,255,.15); color:#bfdbfe; border-color:rgba(58,139,255,.35); }
+.score i { background:var(--accent) !important; }
+
+.regime { border-radius:999px !important; }
+.regime.green { background:rgba(76,175,80,.15); color:#8ed891; box-shadow:inset 0 0 0 1px rgba(76,175,80,.4); }
+.regime.yellow { background:rgba(255,212,0,.13); color:#ffe866; box-shadow:inset 0 0 0 1px rgba(255,212,0,.4); }
+.regime.red { background:rgba(233,30,99,.15); color:#f48fb1; box-shadow:inset 0 0 0 1px rgba(233,30,99,.4); }
+
+/* ---------- drawer ---------- */
+/* no backdrop-filter here: Safari can leave canvas charts inside a blurred, sliding panel blank */
+.drawer { background:#080808 !important; backdrop-filter:none !important; -webkit-backdrop-filter:none !important; border-left:1px solid rgba(76,175,80,.35) !important;
+  box-shadow:-30px 0 60px rgba(0,0,0,.6) !important; border-radius:16px 0 0 16px !important; }
+.dhead .dt, .dlinks a { color:var(--ink); }
+.kv > span:nth-child(odd) { color:var(--muted); }
+.kv > span:nth-child(even) { color:var(--fig); }
+
+/* ---------- misc ---------- */
+a { color:#5fa8ff; }
+.toast { background:#111; color:var(--ink); border:1px solid rgba(76,175,80,.45); border-radius:10px !important; box-shadow:var(--shadow); }
+.bar { background:var(--surface-2); border-radius:999px !important; overflow:hidden; }
+.bar span { background:linear-gradient(90deg, #275928, #4caf50); border-radius:999px !important; }
+.log { background:#050505; color:var(--ink-2); border:1px solid var(--line); border-radius:10px; font-family:"Geist Mono", ui-monospace, monospace; }
+.mmtip, .tip { border-radius:10px !important; background:rgba(0,0,0,.92) !important; border:1px solid var(--line-2) !important; }
+.warnbox { border-radius:10px !important; }
+* { scrollbar-color:#3a3a3a transparent; }
+
+/* ---------- big stat rows ---------- */
+.mstats { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:12px; margin-bottom:14px; }
+.mstats .stat .k { color:var(--muted); font-size:11.5px; letter-spacing:.06em; text-transform:uppercase; }
+.mstats .stat .v { font-size:30px; font-weight:600; color:var(--fig); margin-top:6px; letter-spacing:-.02em; line-height:1.1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.mstats .stat .s { color:var(--muted); font-size:12px; margin-top:4px; }
+@media (max-width:900px) { .mstats { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+
+/* ---------- page background: a soft glow in the middle of the black page and a faint 48px grid ---------- */
+html:root {
+  background:
+    radial-gradient(1200px 800px at 50% 45%, rgba(22,40,26,.9) 0%, rgba(0,0,0,0) 60%),
+    radial-gradient(900px 500px at 100% 100%, rgba(76,175,80,.05), transparent 60%),
+    linear-gradient(rgba(76,175,80,.022) 1px, transparent 1px) 0 0 / 48px 48px,
+    linear-gradient(90deg, rgba(76,175,80,.022) 1px, transparent 1px) 0 0 / 48px 48px,
+    #000 !important;
+  background-attachment:fixed !important;
+}
+body { background:transparent !important; }
+body .card { background:linear-gradient(180deg, rgba(76,175,80,.04), rgba(76,175,80,0) 45%), var(--surface) !important; }
+body .top { background:rgba(0,0,0,.7) !important; }
+
+/* header menu and demo bar */
+#marketSel { border-radius:999px !important; }

@@ -10,24 +10,33 @@ from datetime import datetime, timedelta
 
 import pandas as pd
 
-from . import breadth, metrics, sources
+from . import breadth, markets, metrics, sources
 from . import telegram as tgmod
 from .ratelimit import PROFILES, RateLimited, RateLimiter
 
-REAL_DATA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
-DATA = os.path.join(REAL_DATA, "demo") if sources.MOCK else REAL_DATA      # demo files never mix with real ones
+ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
+SUB = () if markets.CUR_ID == "us" else (markets.CUR_ID,)                  # each market keeps its own files: data/, data/crypto/, ...
+REAL_DATA = os.path.join(ROOT, *SUB)
+DATA = os.path.join(ROOT, "demo", *SUB) if sources.MOCK else REAL_DATA     # demo files never mix with real ones
 os.makedirs(DATA, exist_ok=True)
 P_PRICES = os.path.join(DATA, "prices.pkl")
 P_UNIVERSE = os.path.join(DATA, "universe.json")
 P_RESULTS = os.path.join(DATA, "results.json")
 P_ENRICH = os.path.join(DATA, "enrich.json")
-P_SETTINGS = os.path.join(DATA, "settings.json")
-FUND_KEYS = ("eps_growth_q", "rev_growth_q", "float_m", "short_pct", "inst_pct", "roe", "next_earnings")
-VIX = "^VIX"
+P_SETTINGS = os.path.join(ROOT, "settings.json")       # one settings file for every market
+VALUE_KEYS = ("pe", "fpe", "pb", "ev_ebitda", "div_yield", "de", "margin", "fcf_yield")          # the Value tab (scanner/value.py)
+FUND_KEYS = ("eps_growth_q", "rev_growth_q", "float_m", "short_pct", "inst_pct", "roe", "next_earnings") + VALUE_KEYS
+VIX = markets.CUR.get("vix")        # the volatility index on the Market tab; None for markets without one
+STOCKS = bool(markets.CUR.get("stocks"))
 QUICK_N = 200          # stocks in a Quick scan
 
 DEFAULT_SETTINGS = {
+    "market": "us",                # the Markets menu (scanner/markets.py)
     "profile": "balanced",
+    "data_source": "yahoo",        # Settings > Price source: yahoo | openbb (optional package; scanner/sources.py use_openbb)
+    "openbb_provider": "yfinance",
+    "edgar_identity": "",          # "Your Name you@example.com": the SEC asks every automated reader for it (scanner/filings.py). Stays in data/settings.json
+    "fred_api_key": "",            # your free FRED key for the Credit gauges (used through OpenBB); never sent back to the browser
     "min_price": 3.0,
     "min_mcap_m": 50.0,
     "enrich_top": 80,              # fundamentals for the best N names after each scan
@@ -41,7 +50,7 @@ DEFAULT_SETTINGS = {
     "ai_model": "claude-sonnet-5-5",
     "ai_base_url": "",             # openai only: another OpenAI-compatible service, e.g. https://openrouter.ai/api/v1
 }
-SECRETS = ("ai_api_key",)
+SECRETS = ("ai_api_key", "fred_api_key")
 
 
 def _load_json(path, default):
@@ -160,13 +169,15 @@ class Engine:
             if mode == "quick":                      # a short scan for trying things out: the largest companies only
                 universe = sorted(universe, key=lambda u: -(u.get("mcap") or 0))[:QUICK_N]
             umap = {u["ticker"]: u for u in universe}
-            tickers = [u["ticker"] for u in universe if u["ticker"] not in sources.BENCHMARKS]
+            skip = markets.index_only()
+            tickers = [u["ticker"] for u in universe if u["ticker"] not in skip]
             # "cached": only the indexes and the VIX are fetched; every stock is recomputed from the price cache
-            self._download(sources.BENCHMARKS + [VIX] + ([] if mode == "cached" else tickers), workers)
-            if self.prices.get("SPY") is None:
-                raise RuntimeError("Couldn't download SPY from Yahoo. Check your internet, or run 'python3 app.py --check'.")
+            self._download(sources.BENCHMARKS + [VIX] * bool(VIX) + ([] if mode == "cached" else tickers), workers)
+            if self.prices.get(sources.BENCHMARKS[0]) is None:
+                raise RuntimeError(f"Couldn't download {sources.BENCHMARKS[0]} from {markets.public()['source']}. Check your internet connection"
+                                   + (", the OpenBB provider name and its API key." if sources.OPENBB else "."))
             self._publish(tickers, umap, st, workers, mode)
-            self.log(f"Done. {self.limiter.total} Yahoo requests used.")
+            self.log(f"Done. {self.limiter.total} requests used.")
             self._set(phase="done")
         except RateLimited as e:
             msg = "Stopped. Downloaded prices are kept; the next run continues from the cache." if str(e) == "cancelled" else str(e)
@@ -215,7 +226,10 @@ class Engine:
         if cached and fresh and not force and cached.get("mock") == sources.MOCK:
             self.log(f"Stock list: {len(cached['rows'])} stocks (cached)")
             return cached["rows"]
-        rows = sources.load_universe(self.limiter, st["min_price"], st["min_mcap_m"], log=self.log)
+        if markets.CUR_ID == "us":
+            rows = sources.load_universe(self.limiter, st["min_price"], st["min_mcap_m"], log=self.log)
+        else:
+            rows = markets.universe(self.limiter, st, self.log)
         _save_json(P_UNIVERSE, {"ts": time.time(), "rows": rows, "mock": sources.MOCK})
         return rows
 
@@ -274,9 +288,12 @@ class Engine:
     # ---------------------------------------------------------------- fundamentals (Yahoo, cached 3 days)
     def load_fundamentals(self, tickers, limit=150):
         """1 request per stock not cached in the last 3 days; merged into the cache and the current results."""
+        if not STOCKS:
+            return {}, 0
         now = time.time()
         info_c = self.enrich.setdefault("info", {})
-        need = [t for t in dict.fromkeys(tickers) if t not in info_c or now - info_c[t]["ts"] > 3 * 86400][:limit]
+        # "pe" missing: cached before the Value tab's ratios were collected, so fetch it again
+        need = [t for t in dict.fromkeys(tickers) if t not in info_c or now - info_c[t]["ts"] > 3 * 86400 or "pe" not in info_c[t]["v"]][:limit]
         lim = self.side_limiter()
         for t in need:
             v = sources.fetch_info(t, lim)
@@ -291,6 +308,8 @@ class Engine:
         return out, len(need)
 
     def _enrich(self, rows, st, workers):
+        if not STOCKS:
+            return
         now = time.time()
         info_c = self.enrich.setdefault("info", {})
         liquid = [r for r in rows if (r.get("dvol_m") or 0) >= 1]
@@ -322,6 +341,8 @@ class Engine:
 
     def history(self, t, min_bars=30):
         """Cached daily bars for a ticker, downloading 2 years (1 request) if it is not in the last scan."""
+        if not t:
+            return None
         df = self.prices.get(t)
         if df is None or len(df) < min_bars:
             df = sources.fetch_history(t, self.side_limiter(), period="2y")

@@ -1,0 +1,3 @@
+# Optional, installed by run.py after the packages above (it continues without it if this fails):
+# NautilusTrader, the event-driven engine behind Markets > Bot > NautilusTrader. LGPL-3.0; needs a recent Python.
+nautilus_trader

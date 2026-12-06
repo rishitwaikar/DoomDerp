@@ -29,7 +29,9 @@ if not MOCK:
 BAD_NAME = re.compile(r"\b(warrants?|units?|rights?|preferred|notes due|debentures?|"
                       r"subordinated|perpetual|% |cumulative|trust preferred|acquisition corp)\b",
                       re.I)
-BENCHMARKS = ["SPY", "QQQ", "IWM", "DIA"]   # DIA = Dow Jones Industrial Average ETF
+BENCHMARKS = ["SPY", "QQQ", "IWM", "DIA"]   # scanner/markets.py replaces these with the chosen market's; the first is THE benchmark
+HISTORY_HOOK = None                         # a market with its own price source (scanner/markets.py) sets this
+OPENBB = _OBB_CALL = None                   # an OpenBB provider name (and the call to make) when Settings > Price source is OpenBB (use_openbb below)
 
 
 def to_yahoo(sym: str) -> str:
@@ -141,6 +143,10 @@ def fetch_history(ticker, limiter, start=None, period="2y"):
     if MOCK:
         limiter.acquire()
         return _mock_history(ticker, start)
+    if HISTORY_HOOK:
+        return HISTORY_HOOK(ticker, limiter, start, period)
+    if OPENBB:
+        return _openbb_history(ticker, limiter, start, period)
     for attempt in range(4):
         limiter.acquire()
         try:
@@ -168,6 +174,78 @@ def fetch_history(ticker, limiter, start=None, period="2y"):
     return None
 
 
+def use_openbb(provider):
+    """Switch daily prices to OpenBB (provider: "yfinance", "nasdaq", "fmp", "polygon", ...) or back to the built-in Yahoo path (None).
+    run.py installs OpenBB when it can. Raises ValueError when it, or the provider, is missing.
+    Call this from the main thread: OpenBB's first import rebuilds its command tree and uses signal handlers (app.py does it at start)."""
+    global OPENBB, _OBB_CALL
+    OPENBB = _OBB_CALL = None
+    if not provider:
+        return
+    import importlib.util
+    pip = ".venv/bin/pip install"
+    if importlib.util.find_spec("openbb") is None:
+        raise ValueError(f"OpenBB is not installed in the app's environment. Run: {pip} openbb  (then restart the app)")
+    from openbb import obb
+    if hasattr(obb, "equity"):                 # OpenBB 4: one command, the provider is an argument
+        _OBB_CALL = lambda t, start: obb.equity.price.historical(t, start_date=start, interval="1d", provider=provider)
+    elif hasattr(getattr(obb, provider, None), "equity"):      # OpenBB 5: one namespace per provider (yfinance: equity.price.historical; nasdaq: equity.historical)
+        eq = getattr(obb, provider).equity
+        fn = getattr(getattr(eq, "price", eq), "historical", None)
+        if fn is None:
+            raise ValueError(f"OpenBB's '{provider}' provider has no daily price history. Try yfinance.")
+        _OBB_CALL = lambda t, start: fn(t, start_date=start)
+    else:
+        raise ValueError(f"This OpenBB install has no '{provider}' provider with equity prices. Try: {pip} openbb-{provider.replace('_', '-')}  (then restart the app)")
+    OPENBB = provider
+
+
+def ohlcv_frame(df):
+    """Any provider's daily table (date index or a "date" column; open/high/low/close/volume in any case) as the app's OHLCV DataFrame."""
+    if df is None or len(df) == 0:
+        return None
+    df = df.rename(columns={c: str(c).strip().title() for c in df.columns})
+    if "Date" in df.columns:
+        df = df.set_index("Date")
+    if "Close" not in df.columns:
+        return None
+    for k in ("Open", "High", "Low"):
+        if k not in df.columns:
+            df[k] = df["Close"]
+    if "Volume" not in df.columns:
+        df["Volume"] = 0.0
+    df = df[["Open", "High", "Low", "Close", "Volume"]].apply(pd.to_numeric, errors="coerce").dropna(subset=["Close"])
+    idx = pd.to_datetime(df.index, utc=True, errors="coerce").tz_localize(None).normalize()
+    df = df.set_axis(idx)[~idx.isna()]
+    df = df[~df.index.duplicated(keep="last")].sort_index()
+    df["Volume"] = df["Volume"].fillna(0.0)
+    return df.astype("float64") if len(df) else None
+
+
+def _openbb_history(ticker, limiter, start, period):
+    """Daily bars through OpenBB's equity price history (use_openbb above picks the call). Symbols are passed as they are: providers other than
+    yfinance write some differently (BRK.B, no ^VIX), and those simply come back empty.
+    shortcut: adjustment is left at each provider's default (usually splits only), pass the provider's own option here if you need dividends adjusted."""
+    if start is None:
+        days = 36500 if period == "max" else int(float(period[:-1]) * 366) if period.endswith("y") else 732
+        start = pd.Timestamp.today().normalize() - pd.Timedelta(days=days)
+    for attempt in range(3):
+        limiter.acquire()
+        try:
+            out = _OBB_CALL(ticker, str(pd.Timestamp(start).date()))
+            limiter.success()
+            return ohlcv_frame(out.to_df())
+        except Exception as e:  # noqa
+            if looks_rate_limited(e):
+                limiter.throttled()
+                continue
+            msg = str(e).lower()
+            if "no data" in msg or "not found" in msg or "no results" in msg or "empty" in msg or "no historical" in msg:
+                return None
+            time.sleep(1.5 * (attempt + 1))
+    return None
+
+
 def fetch_info(ticker, limiter):
     """Fundamentals snapshot for a single stock (used for top candidates only)."""
     if MOCK:
@@ -178,6 +256,8 @@ def fetch_info(ticker, limiter):
                 "short_pct": round(rnd.uniform(1, 25), 1),
                 "inst_pct": round(rnd.uniform(10, 90), 1),
                 "roe": round(rnd.uniform(-10, 45), 1),
+                "pe": round(rnd.uniform(6, 40), 1), "fpe": round(rnd.uniform(6, 30), 1), "pb": round(rnd.uniform(0.6, 9), 1), "ev_ebitda": round(rnd.uniform(4, 25), 1),
+                "div_yield": round(rnd.uniform(0, 6), 2), "de": round(rnd.uniform(0, 220), 0), "margin": round(rnd.uniform(-5, 35), 1), "fcf_yield": round(rnd.uniform(-2, 11), 1),
                 "next_earnings": (datetime.now() + timedelta(days=rnd.randint(1, 80))).strftime("%Y-%m-%d")}
     for attempt in range(3):
         limiter.acquire()
@@ -187,6 +267,10 @@ def fetch_info(ticker, limiter):
             def pct(k):
                 v = info.get(k)
                 return round(v * 100, 1) if isinstance(v, (int, float)) else None
+            def num(k):
+                v = info.get(k)
+                return round(float(v), 2) if isinstance(v, (int, float)) and v == v else None
+            px = info.get("currentPrice") or info.get("regularMarketPrice")
             ts = info.get("earningsTimestampStart") or info.get("earningsTimestamp")
             nxt = datetime.fromtimestamp(ts).strftime("%Y-%m-%d") if ts else None
             return {"eps_growth_q": pct("earningsQuarterlyGrowth"),
@@ -195,6 +279,10 @@ def fetch_info(ticker, limiter):
                     "short_pct": pct("shortPercentOfFloat"),
                     "inst_pct": pct("heldPercentInstitutions"),
                     "roe": pct("returnOnEquity"),
+                    "pe": num("trailingPE"), "fpe": num("forwardPE"), "pb": num("priceToBook"), "ev_ebitda": num("enterpriseToEbitda"),
+                    "div_yield": round(info["dividendRate"] / px * 100, 2) if isinstance(info.get("dividendRate"), (int, float)) and px else None,
+                    "de": num("debtToEquity"), "margin": pct("profitMargins"),
+                    "fcf_yield": round(info["freeCashflow"] / info["marketCap"] * 100, 1) if info.get("freeCashflow") and info.get("marketCap") else None,
                     "next_earnings": nxt,
                     "sector": info.get("sector"), "industry": info.get("industry"),
                     "name": info.get("longName") or info.get("shortName")}
@@ -214,18 +302,59 @@ def fetch_expirations(ticker, limiter):
     if MOCK:
         today = datetime.now().date()
         return [(today + timedelta(days=d)).isoformat() for d in (9, 23, 37, 51, 79, 114, 177, 268, 359)]
+    OPTION_ERRORS.pop(ticker, None)
+    out = []
     for _ in range(3):
         limiter.acquire()
         try:
             out = list(yf.Ticker(ticker).options or [])
             limiter.success()
-            return out
+            break
         except Exception as e:  # noqa
+            OPTION_ERRORS[ticker] = f"Yahoo: {type(e).__name__}: {str(e)[:160]}"        # shown in the Options tab instead of a silent "no options"
             if looks_rate_limited(e):
                 limiter.throttled()
                 continue
-            return []
-    return []
+            break
+    if not out and OPENBB:                           # Yahoo gave nothing: the exchange's own delayed chain, through OpenBB
+        try:
+            df = _openbb_chain(ticker, limiter)
+            out = sorted({str(x)[:10] for x in df["expiration"]})
+        except Exception as e:  # noqa
+            OPTION_ERRORS[ticker] = (OPTION_ERRORS.get(ticker, "Yahoo: no expirations listed") + f" · Cboe through OpenBB: {type(e).__name__}: {str(e)[:160]}")
+    return out
+
+
+OPTION_ERRORS, _OBB_CHAINS = {}, {}                  # {ticker: why the last look-up failed}; {ticker: (time, whole chain)}
+
+
+def _openbb_chain(ticker, limiter):
+    """The whole option chain of a US-listed ticker from Cboe's delayed feed through OpenBB (no key), kept for two minutes."""
+    hit = _OBB_CHAINS.get(ticker)
+    if hit and time.time() - hit[0] < 120:
+        return hit[1]
+    from openbb import obb
+    limiter.acquire()
+    out = obb.cboe.options.chains(ticker) if hasattr(obb, "cboe") else obb.derivatives.options.chains(ticker, provider="cboe")
+    df = out.to_df()
+    _OBB_CHAINS[ticker] = (time.time(), df)
+    return df
+
+
+def _chain_rows(c, p):
+    return [(k, c[k], p[k]) for k in sorted(set(c) & set(p))]
+
+
+def _cboe_side(df, kind):
+    """One side ("c" or "p") of a Cboe table as {strike: quote}, in the shape fetch_chain returns."""
+    def f(r, k):
+        try:
+            v = float(r.get(k))
+            return v if v == v else None
+        except (TypeError, ValueError):
+            return None
+    return {f(r, "strike"): {"bid": f(r, "bid"), "ask": f(r, "ask"), "last": f(r, "last_trade_price"), "vol": f(r, "volume"), "oi": f(r, "open_interest")}
+            for r in df[df["option_type"].astype(str).str.lower().str[0] == kind].to_dict("records") if f(r, "strike")}
 
 
 def fetch_chain(ticker, exp, limiter, spot=None):
@@ -233,6 +362,10 @@ def fetch_chain(ticker, exp, limiter, spot=None):
     Only strikes that list both a call and a put."""
     if MOCK:
         return _mock_chain(ticker, exp, spot or 100.0)
+    hit = _OBB_CHAINS.get(ticker)
+    if hit and time.time() - hit[0] < 600:           # fetch_expirations fell back to Cboe: read this expiration from the same table
+        df = hit[1][hit[1]["expiration"].astype(str).str[:10] == exp]
+        return _chain_rows(_cboe_side(df, "c"), _cboe_side(df, "p"))
     for _ in range(3):
         limiter.acquire()
         try:
@@ -255,8 +388,7 @@ def fetch_chain(ticker, exp, limiter, spot=None):
                 f = lambda key: (lambda v: v if v is not None and v == v else None)(_num(r.get(key)))
                 out[k] = {"bid": f("bid"), "ask": f("ask"), "last": f("lastPrice"), "vol": f("volume"), "oi": f("openInterest")}
         return out
-    c, p = side(ch.calls), side(ch.puts)
-    return [(k, c[k], p[k]) for k in sorted(set(c) & set(p))]
+    return _chain_rows(side(ch.calls), side(ch.puts))
 
 
 # ---------------------------------------------------------------------- #
@@ -346,3 +478,20 @@ def _mock_history(ticker, start):
     if start is not None:
         return df[df.index >= pd.Timestamp(start)].copy()
     return df.copy()
+
+
+if __name__ == "__main__":             # python -m scanner.sources : offline self-check of the provider-table converter
+    raw = pd.DataFrame({"date": ["2024-01-03", "2024-01-02", "2024-01-03"], "open": [2, 1, 2.5], "high": [3, 2, 3], "low": [1, 0.5, 2],
+                        "close": ["2.5", "1.5", "2.75"], "volume": [10, None, 30], "dividends": [0, 0, 0]})
+    f = ohlcv_frame(raw)
+    assert list(f.columns) == ["Open", "High", "Low", "Close", "Volume"] and len(f) == 2 and f["Close"].iloc[-1] == 2.75 and f["Volume"].iloc[0] == 0.0, f
+    assert str(f.index[0])[:10] == "2024-01-02" and f.index.tz is None
+    f2 = ohlcv_frame(pd.DataFrame({"Close": [1.0, 2.0]}, index=pd.to_datetime(["2024-01-02", "2024-01-03"]).tz_localize("UTC")))
+    assert f2["Open"].iloc[1] == 2.0 and f2.index.tz is None and ohlcv_frame(pd.DataFrame()) is None
+    try:
+        use_openbb("yfinance"); ok = OPENBB == "yfinance"
+    except ValueError:
+        ok = OPENBB is None                      # not installed here: the choice is refused and prices stay on Yahoo
+    use_openbb(None)
+    assert ok and OPENBB is None
+    print("sources ok")

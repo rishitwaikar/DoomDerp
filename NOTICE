@@ -1,7 +1,7 @@
-DoomDerp Stock Screener
-Copyright 2026 The DoomDerp Stock Screener contributors
+DoomDerp
+Copyright 2026 The DoomDerp contributors
 
-Created by the DoomDerp Stock Screener contributors, with contributions from Claude (Anthropic).
+Created by the DoomDerp contributors, with contributions from Claude (Anthropic).
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 If you redistribute this software or anything built from it, in source or binary form and for any market or
@@ -12,3 +12,8 @@ Bundled third-party software, each under the MIT License:
   three.js (https://threejs.org/)
   3d-force-graph (https://github.com/vasturiano/3d-force-graph)
 Their notices are in static/notes/vendor/LICENSES.txt.
+
+Geist fonts (static/fonts/): Copyright (c) 2023 Vercel, in collaboration with basement.studio. SIL Open Font License 1.1, see static/fonts/OFL.txt.
+
+The Bot market (scanner/quant.py, scanner/bots.py, docs/bot-notes/) follows the structure and numbering of the "Quant Math" reference
+by Khairallah AL-Awady at OpenVibes (https://openvibes.si/quant-math). No text or code from that page is included.

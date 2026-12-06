@@ -1,0 +1,4 @@
+# Optional, installed by run.py after the packages above (it continues without them if this fails):
+# OpenBB reaches many data providers through one interface (Settings > Data source), incl. FRED and company filings.
+openbb>=4.3
+openbb-yfinance

@@ -87,7 +87,7 @@ def chart(df, bars=320):
     c = df["Close"].values.astype(float)
     m = smas(c)
     sl = slice(max(0, len(c) - bars), len(c))
-    L = lambda a: [None if not np.isfinite(x) else round(float(x), 4) for x in np.asarray(a, float)[sl]]
+    L = lambda a: [None if not np.isfinite(x) else float(f"{float(x):.6g}") for x in np.asarray(a, float)[sl]]
     out = {"d": [x.strftime("%Y-%m-%d") for x in df.index[sl]], "o": L(df["Open"].values), "h": L(df["High"].values),
            "l": L(df["Low"].values), "c": L(c), "v": [int(x) for x in np.nan_to_num(df["Volume"].values[sl])],
            "ma": [[f"s{k}", f"{k}-day SMA"] for k in WINDOWS]}

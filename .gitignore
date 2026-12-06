@@ -9,3 +9,5 @@ __pycache__/
 *.pyc
 .DS_Store
 .env
+# notes of the other markets (vault-crypto/, ...)
+vault-*/

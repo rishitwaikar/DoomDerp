@@ -30,7 +30,10 @@ setInterval(tick, 1000); tick();
 /* ------------------------------------------------------------------ the graph */
 const THEME = "doomderp";
 const UI = { dim: "#2a2a2a", link: "#6a5a40", linkHi: "#f6b66c", linkLo: "#1a1a1a", tipBg: "rgba(0,0,0,.95)", tipLine: "#f39f4177", tipDim: "#8f8f8f", stars: 0xf39f41 };
+const EVIL = document.documentElement.dataset.theme === "evil";      // Settings > Theme
+if (EVIL) Object.assign(UI, {dim: "#2b2e45", link: "#8a94c8", linkHi: "#c9ffd6", linkLo: "#1a1c2e", tipBg: "rgba(9,11,24,.94)", tipLine: "#6edc8255", tipDim: "#9aa0b8", stars: 0xe6ecff});
 const GROUP_COL = { Playbook: "#f39f41", Daily: "#ffd400", Tickers: "#3fe03f", Industries: "#3a8bff", Journal: "#c58bff", Inbox: "#f2f2f2", AI: "#ff9e7a", vault: "#ffffff", tag: "#8f8f8f", unresolved: "#3a3a3a" };
+if (EVIL) Object.assign(GROUP_COL, {Playbook: "#66d98a", Daily: "#ffd45e", Tickers: "#5ab8ff", Industries: "#3fe0e8", Journal: "#c4a8ff", Inbox: "#f4f4ff", tag: "#c0c4d8", unresolved: "#4a4e6a"});
 const HELD_COL = "#ffd36e", WATCH_COL = "#7cf0ff";
 const nodeCol = n => n.held ? HELD_COL : n.watch ? WATCH_COL : colOf(n.group);
 const fresh = n => !n.mtime ? 0.55 : (Date.now() / 1000 - n.mtime) < 2 * 86400 ? 1 : (Date.now() / 1000 - n.mtime) < 30 * 86400 ? 0.75 : 0.5;
@@ -233,8 +236,8 @@ async function askAI() {
   const q = $("#q").value.trim(); if (!q) return $("#q").focus();
   $("#q").value = ""; HI = new Set(); refreshHighlight(); $("#gCount").textContent = "";
   say("user", esc(q));
-  const wait = say("ai", '<span class="dim">Reading your notes…</span>');
-  let r; try { r = await api("/api/notes/ask", { q, history: CHAT.slice(-6), market: $("#askMkt").checked }); } catch (e) { r = { error: e.message }; }
+  const wait = say("ai", '<span class="dim">Thinking…</span>');
+  let r; try { r = await api("/api/notes/ask", { q, history: CHAT.slice(-6), notes: $("#askNotes").checked, scanner: $("#askScan").checked, web: $("#askWeb").checked }); } catch (e) { r = { error: e.message }; }
   if (r.error) { wait.className = "msg err"; wait.textContent = r.error; return; }
   CHAT.push({ role: "user", text: q }, { role: "assistant", text: r.answer });
   wait.innerHTML = noteHtml(r.answer) + `<div class="meta">${(r.sources || []).map(s => `<span class="src" data-id="${s.id}">${esc(s.label)}</span>`).join("")}<span>${esc(r.model || "")}</span><button class="btn sm save">Save as a note</button></div>`;
@@ -250,6 +253,10 @@ $("#log").addEventListener("click", e => {
   if (s || w) e.preventDefault();
   if (n) focusNode(n);
 });
+for (const id of ["askNotes", "askScan", "askWeb"]) {            // the three switches are remembered by this browser
+  try { const v = localStorage.getItem("dd_" + id); if (v != null) $("#" + id).checked = v === "1"; } catch (e) {}
+  $("#" + id).onchange = e => { try { localStorage.setItem("dd_" + id, e.target.checked ? "1" : "0"); } catch (err) {} };
+}
 $("#askBtn").onclick = askAI;
 $("#ask").onsubmit = e => {            // Enter: fly to the best matching note, or ask the AI when nothing matches or the text ends in "?"
   e.preventDefault();

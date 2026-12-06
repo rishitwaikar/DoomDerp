@@ -1,6 +1,7 @@
 """Credit tab (hidden by default, Settings > Tabs).
 
-1. Market gauges: EXAMPLE figures only (see gauges()); nothing is downloaded for them.
+1. Market gauges: EXAMPLE figures (gauges()) unless Settings > Data source is OpenBB: then live_gauges() builds them
+   from FRED series fetched by scanner/obbdata.py.
 2. Ticker lookup: one company's textbook credit ratios from its latest annual statements on Yahoo: interest cover,
    net debt / EBITDA, debt / operating cash flow, current ratio, debt / equity, Altman Z-score, earnings yield.
 
@@ -32,6 +33,31 @@ def gauges():
         {"key": "bonds", "name": "Government bonds", "what": "10-year real yield (inflation-protected Treasury)", "unit": "%", "value": 1.90,
          "asof": "example", "pct": 78, "since": "2003", "label": "Fair to cheap", "note": "Higher than 78% of days since 2003",
          "extra": [{"name": "10-year Treasury", "value": 4.20}]}]}
+
+
+def _pct(s):
+    """Share of the series' history below its latest value, 0-100."""
+    return int(round(float((s < s.iloc[-1]).mean()) * 100))
+
+
+def live_gauges(s):
+    """The two gauges from FRED series {id: pandas Series}: BAA10Y (Baa corporate yield minus the 10-year Treasury),
+    BAMLH0A0HYM2 / BAMLC0A0CM (high-yield and investment-grade spreads), DFII10 (10-year real yield), DGS10."""
+    last, asof = lambda k: _n(s[k].iloc[-1]) if k in s and len(s[k]) else None, lambda k: str(s[k].index[-1])[:10]
+    band = lambda p: "Rich" if p < 20 else "Fair to rich" if p < 40 else "Fair" if p < 60 else "Fair to cheap" if p < 80 else "Cheap"
+    out = []
+    if last("BAA10Y") is not None:
+        p = _pct(s["BAA10Y"])
+        out.append({"key": "credit", "name": "Corporate credit", "what": "Baa corporate yield minus 10-year Treasury", "unit": "pts", "value": last("BAA10Y"),
+                    "asof": asof("BAA10Y"), "pct": p, "since": str(s["BAA10Y"].index[0].year), "label": band(p),
+                    "note": "Investors are paid little for default risk" if p < 40 else "Investors are paid well for default risk" if p >= 60 else "Spreads are near their usual level",
+                    "extra": [{"name": n, "value": last(k), "pct": _pct(s[k])} for n, k in (("High-yield spread", "BAMLH0A0HYM2"), ("Investment-grade spread", "BAMLC0A0CM")) if last(k) is not None]})
+    if last("DFII10") is not None:
+        p = _pct(s["DFII10"])
+        out.append({"key": "bonds", "name": "Government bonds", "what": "10-year real yield (inflation-protected Treasury)", "unit": "%", "value": last("DFII10"),
+                    "asof": asof("DFII10"), "pct": p, "since": str(s["DFII10"].index[0].year), "label": band(p), "note": f"Higher than {p}% of days since {s['DFII10'].index[0].year}",
+                    "extra": [{"name": "10-year Treasury", "value": last("DGS10")}] if last("DGS10") is not None else []})
+    return {"demo": False, "source": "FRED through OpenBB", "y10": last("DGS10"), "gauges": out}
 
 
 # ---------------------------------------------------------------------------- one company (Yahoo annual statements)
@@ -103,4 +129,9 @@ if __name__ == "__main__":             # python -m scanner.credit : offline self
     assert r["cover"] == 5.0 and r["lev"] == 2.0 and r["debt_ocf"] == 2.0 and r["current"] == 2.0 and r["debt_equity"] == 0.8 and r["ey"] == 4.0, r
     assert r["z"] == round(1.2 * .15 + 1.4 * .2 + 3.3 * .1 + 0.6 * 3 + .8, 2), r["z"]
     assert ratios({"debt": 0, "cash": 50})["lev"] == 0.0 and ratios({})["cover"] is None
+    idx = pd.date_range("2000-01-03", periods=100, freq="B")
+    g = live_gauges({"BAA10Y": pd.Series(range(100), index=idx) / 50.0, "DFII10": pd.Series([2.0] * 99 + [0.5], index=idx), "DGS10": pd.Series(4.0, index=idx)})
+    assert [x["key"] for x in g["gauges"]] == ["credit", "bonds"] and g["gauges"][0]["pct"] == 99 and g["gauges"][0]["label"] == "Cheap", g["gauges"][0]
+    assert g["gauges"][1]["pct"] == 0 and g["gauges"][1]["label"] == "Rich" and g["gauges"][0]["extra"] == [] and g["y10"] == 4.0 and not g["demo"]
+    assert live_gauges({})["gauges"] == []
     print("credit ok:", r)

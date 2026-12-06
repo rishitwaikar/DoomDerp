@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""DoomDerp Stock Screener - local web app.
+"""DoomDerp - local web app.
 
     python3 app.py            # opens http://127.0.0.1:8765 in your browser
     python3 app.py --check    # quick connectivity test (about 5 requests)
@@ -7,6 +7,7 @@
 Only listens on 127.0.0.1 (your computer), never on your network. SCANNER_MOCK=1 runs on made-up data with no network.
 """
 import json
+import math
 import os
 import re
 import sys
@@ -20,38 +21,95 @@ from urllib.parse import parse_qs, quote, urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-# First run (no real prices yet, and "Load the real market" was never pressed): open on demo data so every tab works at once.
-GO_LIVE = os.path.join(HERE, "data", ".real")
-AUTO_DEMO = ("SCANNER_MOCK" not in os.environ and "--check" not in sys.argv and not os.path.exists(GO_LIVE)
-             and not any(os.path.exists(os.path.join(HERE, "data", f)) for f in ("prices.pkl", "prices.pkl.import")))
+
+
+def quit_now(*_):
+    """Ctrl+C: leave at once and quietly, wherever the program is (starting up, scanning, serving). Files are written to a
+    .tmp copy and swapped in, so quitting cannot corrupt them."""
+    print("\nBye.", flush=True)
+    os._exit(0)
+
+
+import signal  # noqa: E402
+signal.signal(signal.SIGINT, quit_now)
+try:                                                 # a python.org install on macOS has no root certificates until you run its "Install Certificates"
+    import certifi                                   # command, and every HTTPS call then fails; certifi's bundle (it comes with requests) always works
+    os.environ.setdefault("SSL_CERT_FILE", certifi.where())
+except ImportError:
+    pass
+# The market picked in the Markets menu (scanner/markets.py): saved in the settings, read by the scanner modules as they are imported.
+try:
+    with open(os.path.join(HERE, "data", "settings.json")) as _f:
+        MARKET = re.sub(r"[^a-z0-9_]", "", str(json.load(_f).get("market") or "us")) or "us"
+except (OSError, ValueError, AttributeError):
+    MARKET = "us"
+os.environ["SCANNER_MARKET"] = MARKET
+MDIR = os.path.join(HERE, "data", *(() if MARKET == "us" else (MARKET,)))      # the same folder scanner/engine.py uses
+# First run of a market (no real prices yet, and "Load the real market" was never pressed): open on demo data so every tab works at once.
+GO_LIVE = os.path.join(MDIR, ".real")
+AUTO_DEMO = ("SCANNER_MOCK" not in os.environ and "--check" not in sys.argv and not os.path.exists(GO_LIVE) and MARKET != "bot"      # Bot has no prices of its own
+             and not any(os.path.exists(os.path.join(MDIR, f)) for f in ("prices.pkl", "prices.pkl.import")))
 if AUTO_DEMO:
     os.environ["SCANNER_MOCK"] = "1"              # read by scanner/sources.py when it is imported below
 
-from scanner import assistant, credit, events, metrics, portfolio, research, sources, stage  # noqa: E402
+from scanner import assistant, bots, credit, events, filings, markets, metrics, obbdata, obbx, portfolio, research, sources, stage, value  # noqa: E402
 from scanner import engine as eng  # noqa: E402
 from scanner import insiders as insidersmod  # noqa: E402
 from scanner import options as optmod  # noqa: E402
 from scanner import telegram as tgmod  # noqa: E402
-from scanner.backtest import DEFAULTS as BT_DEFAULTS, STRATEGIES as BT_STRATEGIES, Backtester  # noqa: E402
 from scanner.ratelimit import PROFILES, RateLimited  # noqa: E402
 from scanner.vault import Vault, slug  # noqa: E402
 
 PORT = int(os.environ.get("PORT", "8765"))
 STATIC = os.path.join(HERE, "static")
+def apply_source(s):
+    """Settings > Data source, applied once at start (OpenBB must first be imported in the main thread).
+    Returns an error text when OpenBB is chosen but it or the provider is missing: the app then runs on Yahoo."""
+    try:
+        sources.use_openbb(s.get("openbb_provider") or "yfinance" if s.get("data_source") == "openbb" else None)
+        if sources.OPENBB and s.get("fred_api_key"):        # Settings > Data source: the key for the Credit gauges, for this run only
+            from openbb import obb
+            obb.user.credentials.fred_api_key = s["fred_api_key"]
+    except Exception as e:  # noqa: not installed, unknown provider, or OpenBB itself failing to load
+        return str(e) or type(e).__name__
+
+
+SOURCE_ERROR = apply_source(eng.load_settings())
+if sources.OPENBB:
+    obbx.warm()                                      # the OpenBB tab's command list, read in the background
+filings.use(eng.load_settings().get("edgar_identity"), os.path.join(HERE, "data"))
+signal.signal(signal.SIGINT, quit_now)               # again: OpenBB installs its own Ctrl+C handler when it loads
 ENGINE = eng.Engine()
-if not ENGINE.results:                               # prices on disk but no results: compute them, no full download; demo: make the demo market
+BOT = markets.CUR_ID == "bot"                        # the Bot market reads the other markets' caches: nothing to scan
+if not ENGINE.results and not BOT:                   # prices on disk but no results: compute them, no full download; demo: make the demo market
     ENGINE.start("cached") if ENGINE.prices else sources.MOCK and ENGINE.start("full")
-BACKTEST = Backtester(ENGINE, eng.DATA)
-VAULT = Vault(os.path.join(HERE, "vault"))           # Notes tab: a folder of Markdown notes
+US, BENCH = markets.CUR_ID == "us", sources.BENCHMARKS[0]
+VDIR = os.path.join(HERE, "vault" if US else "vault-" + markets.CUR_ID)      # Notes tab: a folder of Markdown notes, one per market
+NEW_VAULT = not os.path.isdir(VDIR)
+VAULT = Vault(VDIR)
+if BOT:                                              # the Bot market's notes ship in docs/bot-notes/: copy in any that are missing
+    SEED = os.path.join(HERE, "docs", "bot-notes")
+    for root, _, files in os.walk(SEED):
+        for f in files:
+            rel = os.path.relpath(os.path.join(root, f), SEED)
+            if f.endswith(".md") and not VAULT.exists(rel):
+                with open(os.path.join(root, f), encoding="utf-8") as fh:
+                    VAULT.write_note(rel, fh.read())
+elif NEW_VAULT:                                      # another market's first start: two starter notes, like vault/ has
+    VAULT.write_note("Welcome.md", f"# Welcome\n\nNotes for the {markets.CUR['name']} market live in this folder ({os.path.basename(VDIR)}/), apart from "
+                                   "your other markets' notes. Link notes with [[double brackets]]; [[Watchlist]] feeds the watchlist panel.\n")
+    VAULT.write_note("Watchlist.md", "# Watchlist\n\n" + "".join(f"- [[{s}]] {label}\n" for s, label in markets.CUR["bench"]))
 P_PORTFOLIO = os.path.join(eng.DATA, "portfolio.json")
-TABS = ("notes", "calendar", "insiders", "backtest", "credit", "options", "portfolio")     # tabs Settings can hide
-TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+INSIDERS = obbdata.Insiders(eng.DATA, ENGINE.side_limiter, ENGINE.log)      # used when Settings > Data source is OpenBB
+TABS = ("notes", "calendar", "insiders", "credit", "options", "portfolio")     # tabs Settings can hide
+TYPES = {".woff2": "font/woff2", ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".svg": "image/svg+xml", ".ico": "image/x-icon"}
-TICKER = re.compile(r"[^A-Z0-9.\-^]")
+TICKER = re.compile(r"[^A-Z0-9.\-^=]")
 
 
 def ticker(x):
-    return TICKER.sub("", str(x or "").upper()).replace(".", "-")[:12]
+    t = TICKER.sub("", str(x or "").upper())[:12]
+    return t.replace(".", "-") if US else t          # Yahoo writes US share classes as BRK-B; elsewhere the dot matters (SHEL.L)
 
 
 def closes(tickers):
@@ -74,7 +132,7 @@ class Host:
     @staticmethod
     def portfolio():
         items = portfolio.clean(eng._load_json(P_PORTFOLIO, []))
-        return portfolio.analyse(items, closes(["SPY"] + [p["und"] for p in items]))
+        return portfolio.analyse(items, closes([BENCH] + [p["und"] for p in items]), BENCH, markets.CUR.get("unit", "units"), "options" in markets.CUR["tabs"])
 
     @staticmethod
     def events(days=4):
@@ -84,11 +142,31 @@ class Host:
 TG = tgmod.Telegram(Host, eng.load_settings, eng.save_settings)
 
 
+def scanner_context(question):
+    """What the AI assistant gets when its Scanner switch is on: the market summary, the strongest symbols of the last scan,
+    and the scan's figures for any symbol named in the question."""
+    rows = {r["t"]: r for r in ENGINE.rows()}
+    if not rows:
+        return "The scanner has no scan yet."
+    line = lambda r: (f"{r['t']} ({r.get('name') or ''}; {r.get('industry') or ''}) price {r.get('price')} day {r.get('chg')}% 1M {r.get('m1')}% 3M {r.get('m3')}% "
+                      f"6M {r.get('m6')}% 12M {r.get('y1')}% | 1-99 ranks 3M {r.get('r_m3')} 6M {r.get('r_m6')} | {r.get('from_high')}% below 52-week high | "
+                      f"{(r.get('st') or {}).get('name') or 'no stage'}")
+    asked = [rows[w] for w in dict.fromkeys(re.findall(r"[A-Z^][A-Z0-9.=\-]{0,11}", str(question).upper())) if w in rows][:8]
+    top = sorted((r for r in rows.values() if (r.get("dvol_m") or 0) >= 5 or not eng.STOCKS), key=lambda r: -((r.get("r_m3") or 0) + (r.get("r_m6") or 0)))[:12]
+    return (f"Market: {markets.CUR['name']}. Scan of {(ENGINE.results or {}).get('generated')}, {len(rows)} symbols"
+            + (" (DEMO DATA: made-up prices)" if sources.MOCK else "") + ".\n" + tgmod.b_market(Host).replace("*", "")
+            + ("\n\nSymbols named in the question:\n" + "\n".join(map(line, asked)) if asked else "")
+            + "\n\nStrongest by 3- and 6-month rank:\n" + "\n".join(map(line, top)))
+
+
 def public_settings():
     """Settings for the browser: secrets are reduced to "is one saved" and its last 4 characters."""
     s = eng.load_settings()
     s["profiles"] = {k: {"rate": v[0], "threads": v[1], "hourly_cap": v[2]} for k, v in PROFILES.items()}
     s["mock"], s["auto_demo"] = sources.MOCK, AUTO_DEMO
+    s["markets"] = markets.public()
+    s["source_error"] = SOURCE_ERROR
+    s["edgar"] = filings.status()
     s["telegram"] = TG.info()
     s["tg_blocks"] = {k: v[0] for k, v in tgmod.BLOCKS.items()}
     s["ai_providers"] = {k: v[0] for k, v in assistant.PROVIDERS.items()}
@@ -98,15 +176,33 @@ def public_settings():
     return s
 
 
+def restart(drop=()):
+    """Start the app again in half a second (the reply goes out first), without the environment variables in `drop`."""
+    env = {k: v for k, v in os.environ.items() if k not in drop}
+    env["NO_BROWSER"] = "1"                            # the page is already open
+    threading.Timer(0.5, lambda: os.execve(sys.executable, [sys.executable, os.path.abspath(__file__)] + sys.argv[1:], env)).start()
+
+
+def no_nan(x):
+    if isinstance(x, float):
+        return x if math.isfinite(x) else None
+    if isinstance(x, dict):
+        return {k: no_nan(v) for k, v in x.items()}
+    return [no_nan(v) for v in x] if isinstance(x, (list, tuple)) else x
+
+
 class Handler(BaseHTTPRequestHandler):
-    server_version = "StockScreener/1.0"
+    server_version = "DoomDerp/1.0"
 
     def log_message(self, fmt, *args):  # quiet
         pass
 
     def _send(self, code, body, ctype="application/json"):
         if not isinstance(body, (bytes, bytearray)):
-            body = json.dumps(body, separators=(",", ":"), default=str).encode()
+            try:
+                body = json.dumps(body, separators=(",", ":"), default=str, allow_nan=False).encode()
+            except ValueError:                      # NaN or infinity somewhere: browsers refuse those in JSON, so send them as empty
+                body = json.dumps(no_nan(body), separators=(",", ":"), default=str).encode()
         try:
             self.send_response(code)
             self.send_header("Content-Type", ctype)
@@ -149,6 +245,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._static("notes/index.html")
             if u.path.startswith("/static/"):
                 return self._static(u.path[len("/static/"):])
+            if u.path == "/api/market.js":                    # loaded by the page before app.js: which market this is
+                return self._send(200, ("window.MKT=" + json.dumps(markets.public()) + ";").encode(), TYPES[".js"])
             if u.path == "/api/status":
                 st = ENGINE.get_status()
                 st["ui"] = int(max(os.path.getmtime(os.path.join(STATIC, f)) for f in ("app.js", "index.html")))  # page version
@@ -175,25 +273,35 @@ class Handler(BaseHTTPRequestHandler):
                                     "from_high": r.get("from_high"), "earn": (r.get("fund") or {}).get("next_earnings")})
                 return self._send(200, {"items": out, "scan": (ENGINE.results or {}).get("generated")})
             if u.path == "/api/notes/note":
-                n = VAULT.read(int(q.get("id", -1)))
+                n = VAULT.read(int(q["id"])) if str(q.get("id", "")).isdigit() else None
                 return self._send(200 if n else 404, n or {"error": "no such note"})
-            if u.path == "/api/backtest/info":
-                return self._send(200, dict(BACKTEST.info(), defaults=BT_DEFAULTS,
-                                            strategies=[{"id": k, "name": v["name"], "desc": v["desc"]} for k, v in BT_STRATEGIES.items()]))
             if u.path == "/api/insiders":                     # example data only (scanner/insiders.py)
                 t = ticker(q.get("t")) if q.get("t") else None
                 try:
                     days = max(7, min(400, int(q.get("days") or 90)))
                 except ValueError:
                     days = 90
-                d = insidersmod.demo(ENGINE.rows(), 400 if t else days, t)
+                via = "OpenBB" if sources.OPENBB else "edgartools" if US and filings.IDENTITY and filings.status()["installed"] else None
+                if via and not sources.MOCK:                          # real company insiders: the watchlist plus the 25 strongest liquid stocks
+                    top = sorted((r for r in ENGINE.rows() if (r.get("dvol_m") or 0) >= 5), key=lambda r: -((r.get("r_m3") or 0) + (r.get("r_m6") or 0)))[:25]
+                    wl = tgmod.WATCH_LINE.findall(VAULT.read_rel("Watchlist.md") or "")
+                    d = dict(INSIDERS.get(list(dict.fromkeys(wl + [r["t"] for r in top])), days, t), via=via)
+                else:
+                    d = insidersmod.demo(ENGINE.rows(), 400 if t else days, t)
                 if t:
                     row = next((x for x in ENGINE.rows() if x.get("t") == t), None)
                     d.update(ticker=t, row={k: row.get(k) for k in ("t", "name", "sector", "industry", "price", "chg", "mcap_b")} if row else None)
                 return self._send(200, d)
+            if u.path == "/api/volmap":                       # Volatility tab: realised volatility of the most-traded symbols
+                return self._send(200, {"rows": metrics.volmap(ENGINE.rows(), ENGINE.prices), "demo": sources.MOCK})
             if u.path == "/api/credit":                       # gauges: example data; ticker lookup: Yahoo statements
                 if q.get("t"):
                     return self._send(200, credit.lookup(ticker(q["t"]), ENGINE.side_limiter(), None, ENGINE.log))
+                if sources.OPENBB and not sources.MOCK:               # real gauges: FRED through OpenBB; on any problem, the example ones with the reason
+                    try:
+                        return self._send(200, obbdata.gauges(eng.DATA, ENGINE.side_limiter(), ENGINE.log))
+                    except Exception as e:  # noqa: OpenBB missing a provider, no FRED key, network
+                        return self._send(200, dict(credit.gauges(), error=f"{type(e).__name__}: {str(e)[:300]}"))
                 return self._send(200, credit.gauges())
             if u.path == "/api/options":                      # Options tab: one ticker's chain for the position designer
                 t = ticker(q.get("t"))
@@ -208,6 +316,22 @@ class Handler(BaseHTTPRequestHandler):
                                                     for i, r in (d.iterrows() if len(d) else [])]})
             if u.path == "/api/portfolio":
                 return self._send(200, Host.portfolio())
+            if u.path == "/api/bot/info":                     # Bot market (scanner/bots.py)
+                return self._send(200, bots.info())
+            if u.path == "/api/bot/paper":
+                return self._send(200, {"bots": bots.paper()})
+            if u.path == "/api/obb/catalog":                  # OpenBB tab (scanner/obbx.py)
+                if not sources.OPENBB:
+                    return self._send(200, {"off": True})
+                if obbx.STATE["error"]:
+                    return self._send(200, {"error": "OpenBB's command list could not be read: " + obbx.STATE["error"]})
+                return self._send(200, obbx.catalog(obbx.have_key) if obbx.ready() else {"loading": True})
+            if u.path == "/api/obb/describe":
+                if not (sources.OPENBB and obbx.ready() and q.get("path") in obbx.tree()):
+                    return self._send(200, {"error": "Unknown OpenBB command."})
+                return self._send(200, obbx.describe(q["path"]))
+            if u.path == "/api/bot/symbols":
+                return self._send(200, {"symbols": bots.symbols(str(q.get("market") or ""))})
             return self._send(404, {"error": "not found"})
         except RateLimited as e:
             return self._send(200, {"error": str(e)})
@@ -228,9 +352,17 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, {"error": "Demo mode was switched on with SCANNER_MOCK=1: start the app without it."})
                 os.makedirs(os.path.dirname(GO_LIVE), exist_ok=True)
                 open(GO_LIVE, "w").close()
-                env = {k: v for k, v in os.environ.items() if k != "SCANNER_MOCK"}
-                env["NO_BROWSER"] = "1"                        # the page is already open
-                threading.Timer(0.5, lambda: os.execve(sys.executable, [sys.executable, os.path.abspath(__file__)] + sys.argv[1:], env)).start()
+                restart(("SCANNER_MOCK",))
+                return self._send(200, {"ok": True})
+            if u.path == "/api/market":                        # the Markets menu: save the choice and restart on that market's data
+                if b.get("id") not in markets.MARKETS:
+                    return self._send(400, {"error": "Unknown market."})
+                if ENGINE.status["running"]:
+                    return self._send(200, {"error": "A scan is running: press Stop first, then switch market."})
+                s = eng.load_settings()
+                s["market"] = b["id"]
+                eng.save_settings(s)
+                restart(("SCANNER_MOCK",) if AUTO_DEMO else ())     # the other market decides for itself whether it starts on demo data
                 return self._send(200, {"ok": True})
             if u.path == "/api/stop":
                 ENGINE.stop()
@@ -242,6 +374,17 @@ class Handler(BaseHTTPRequestHandler):
                 for k in ("min_price", "min_mcap_m", "enrich_top"):
                     if b.get(k) not in (None, ""):
                         s[k] = max(0.0, float(b[k]))
+                if b.get("data_source") in ("yahoo", "openbb"):
+                    s["data_source"] = b["data_source"]
+                if re.fullmatch(r"[a-z_]{2,30}", str(b.get("openbb_provider") or "")):
+                    s["openbb_provider"] = b["openbb_provider"]
+                if str(b.get("fred_api_key") or "").strip():           # blank = keep the saved key
+                    s["fred_api_key"] = re.sub(r"[^A-Za-z0-9]", "", str(b["fred_api_key"]))[:64]
+                if b.get("fred_clear"):
+                    s["fred_api_key"] = ""
+                if isinstance(b.get("edgar_identity"), str):           # plain text: a name and an e-mail address, or blank to switch SEC filings off
+                    s["edgar_identity"] = re.sub(r"[^\w .@+\-']", "", b["edgar_identity"]).strip()[:120]
+                    filings.use(s["edgar_identity"], os.path.join(HERE, "data"))
                 if isinstance(b.get("tabs_off"), list):
                     s["tabs_off"] = [t for t in b["tabs_off"] if t in TABS]
                 if b.get("ai_provider") in assistant.PROVIDERS:
@@ -261,6 +404,11 @@ class Handler(BaseHTTPRequestHandler):
                 if re.fullmatch(r"[A-Za-z_]+(/[A-Za-z_+-]+){0,2}", str(b.get("tg_timezone") or "")):
                     s["tg_timezone"] = b["tg_timezone"]
                 eng.save_settings(s)
+                if "data_source" in b:                         # the source is applied at start: restart (the page waits and reloads its settings)
+                    if ENGINE.status["running"]:
+                        return self._send(200, dict(public_settings(), source_error="Saved, but a scan is running: press Stop, then Save again to switch."))
+                    restart()
+                    return self._send(200, {"restarting": True})
                 return self._send(200, public_settings())
             if u.path == "/api/telegram":                      # Settings > Telegram: connect a bot, test it, preview, disconnect
                 try:
@@ -289,20 +437,13 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/notes/ask":                     # Notes tab: an AI model answers from your notes, with your own API key
                 s = eng.load_settings()
                 try:
-                    return self._send(200, assistant.ask(b.get("q"), VAULT, s, tgmod.b_market(Host) if b.get("market") else "",
-                                                         [(h.get("role"), h.get("text")) for h in (b.get("history") or []) if isinstance(h, dict)]))
+                    return self._send(200, assistant.ask(b.get("q"), VAULT, s, scanner_context(b.get("q")) if b.get("scanner") else "",
+                                                         [(h.get("role"), h.get("text")) for h in (b.get("history") or []) if isinstance(h, dict)],
+                                                         notes=b.get("notes", True) is not False, web=bool(b.get("web"))))
                 except (ValueError, RuntimeError) as e:
                     return self._send(200, {"error": str(e)})
                 except Exception as e:  # noqa: network down, timeout
                     return self._send(200, {"error": f"Could not reach the AI provider ({type(e).__name__})."})
-            if u.path == "/api/backtest/run":
-                try:
-                    return self._send(200, BACKTEST.run(str(b.get("sid")), b.get("params") or {}))
-                except ValueError as e:
-                    return self._send(200, {"error": str(e)})
-            if u.path == "/api/backtest/download":
-                ok = BACKTEST.download(max(3, min(25, int(b.get("years") or 10))))
-                return self._send(200, dict(BACKTEST.info(), started=ok))
             if u.path == "/api/research":
                 return self._research(b)
             if u.path == "/api/events":
@@ -315,6 +456,58 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/portfolio":
                 eng._save_json(P_PORTFOLIO, portfolio.clean(b.get("positions")))
                 return self._send(200, Host.portfolio())
+            if u.path == "/api/obb/run":                       # OpenBB tab: run one listed command with the typed parameters
+                if not (sources.OPENBB and obbx.ready()):
+                    return self._send(200, {"error": "OpenBB is not ready."})
+                try:
+                    return self._send(200, obbx.run(str(b.get("path")), b.get("params"), ENGINE.side_limiter()))
+                except Exception as e:  # noqa: a missing key, a wrong parameter, the source refusing or being down: show what it said
+                    return self._send(200, {"error": f"{type(e).__name__}: {' '.join(str(e).split())[:600]}"})
+            if u.path in ("/api/value", "/api/value/backtest") and "value" not in markets.CUR["tabs"]:
+                return self._send(200, {"error": "This market has no Value tab."})
+            if u.path in ("/api/value", "/api/value/backtest"):     # Value tab (scanner/value.py)
+                ts = list(dict.fromkeys(filter(None, (ticker(t) for t in (b.get("tickers") or [])[:40])))) or value.SAMPLE.get(MARKET, [])
+                if u.path == "/api/value":
+                    fund, rows, sec, sec_error = ENGINE.load_fundamentals(ts, limit=40)[0], {r["t"]: r for r in ENGINE.rows()}, {}, None
+                    if filings.IDENTITY and US and not sources.MOCK:       # US market: the ratios that company filings can give replace Yahoo's
+                        for t in ts:
+                            try:
+                                sec[t] = filings.value_metrics(t, (rows.get(t) or {}).get("price"))
+                            except Exception as e:  # noqa: not installed, unknown to the SEC, no connection: Yahoo's numbers stay
+                                sec_error = f"{t}: {type(e).__name__}: {str(e)[:160]}"
+                        fund = {t: dict(fund.get(t) or {}, **sec.get(t, {})) for t in ts}
+                    return self._send(200, dict(value.payload(ts, rows, fund), sample=value.SAMPLE.get(MARKET, []), sec=sorted(t for t in sec if sec[t]), sec_error=sec_error))
+                if ENGINE.status["running"]:
+                    return self._send(200, {"error": "A scan is running: press Stop first."})
+                bots.handoff(MARKET, ts)                       # the Bot market picks the portfolio up and backtests it as a basket
+                s = eng.load_settings()
+                s["market"] = "bot"
+                eng.save_settings(s)
+                restart(("SCANNER_MOCK",) if AUTO_DEMO else ())
+                return self._send(200, {"ok": True})
+            if u.path.startswith("/api/bot/"):                 # Bot market: screen, backtest, deploy / remove a paper bot
+                mids = [str(m) for m in (b.get("markets") or []) if isinstance(m, str)][:12]
+                try:
+                    if u.path == "/api/bot/screen":
+                        return self._send(200, bots.screen(str(b.get("kind")), mids, b.get("params")))
+                    if u.path == "/api/bot/history":           # a longer price history for the ticked markets' bot symbols, in the background
+                        p = bots.clean("zscore", b.get("params"))
+                        ok = bots.download_history(mids, p["n"], max(3, min(25, int(float(b.get("years") or 10)))), ENGINE.side_limiter(), ENGINE.log)
+                        return self._send(200, dict(bots.info()["history"], started=ok))
+                    if u.path == "/api/bot/nautilus":
+                        return self._send(200, bots.nautilus_run(str(b.get("market")), str(b.get("symbol")), float(b.get("fast") or 20), float(b.get("slow") or 100), float(b.get("cash") or 100000)))
+                    if u.path == "/api/bot/quotes":
+                        return self._send(200, bots.quotes(str(b.get("market")), str(b.get("symbol")), float(b.get("inventory") or 0), float(b.get("gamma") or 0.1), float(b.get("k") or 20), float(b.get("hours") or 1)))
+                    if u.path == "/api/bot/backtest":
+                        return self._send(200, bots.backtest(str(b.get("kind")), mids, b.get("params")))
+                    if u.path == "/api/bot/deploy":
+                        if b.get("remove"):
+                            bots.remove(str(b["remove"]))
+                        else:
+                            bots.deploy(str(b.get("kind")), mids, b.get("params"), b.get("name"), b.get("equity"))
+                        return self._send(200, {"bots": bots.paper()})
+                except ValueError as e:
+                    return self._send(200, {"error": str(e)})
             return self._send(404, {"error": "not found"})
         except RateLimited as e:
             return self._send(200, {"error": str(e)})
@@ -341,7 +534,7 @@ class Handler(BaseHTTPRequestHandler):
         days = max(14, min(int(b.get("days") or 120), 450))
         err, earn, errs = None, {}, []
         try:
-            if b.get("fetch_earnings", True):
+            if b.get("fetch_earnings", True) and US:      # the earnings list is the largest US companies
                 earn, errs = events.megacap_earnings(ENGINE.side_limiter(), eng.DATA, refresh=bool(b.get("refresh")))
         except RateLimited as e:
             err = str(e)
@@ -358,6 +551,12 @@ class Handler(BaseHTTPRequestHandler):
         os.makedirs(cdir, exist_ok=True)
         cpath = os.path.join(cdir, f"{t}.json")
         df = ENGINE.history(t, 70)
+        if not eng.STOCKS:                                   # no company behind a coin, a future or a currency pair: prices only
+            if df is None:
+                return self._send(200, {"ticker": t, "error": f"No price history for {t} from {markets.CUR.get('source')}.", "links": {}})
+            known = next((r for r in ENGINE.rows() if r["t"] == t), {})
+            return self._send(200, {"ticker": t, "basic": True, "generated": datetime.now().isoformat(timespec="seconds"), "name": known.get("name"),
+                                    "group": known.get("sector"), "row": metrics.compute_row(df), "stage": stage.analyse(df)})
         if not b.get("refresh") and os.path.exists(cpath) and time.time() - os.path.getmtime(cpath) < 12 * 3600:
             with open(cpath) as f:
                 d = json.load(f)
@@ -406,16 +605,13 @@ def main():
         return self_check()
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     url = f"http://127.0.0.1:{PORT}"
-    print(f"\n  DoomDerp Stock Screener running at {url}\n  (Ctrl+C to quit)\n", flush=True)
+    print(f"\n  DoomDerp running at {url}\n  (Ctrl+C to quit)\n", flush=True)
     if os.environ.get("NO_BROWSER") != "1":
         threading.Timer(1.0, lambda: webbrowser.open(url)).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
-        print("\nBye.", flush=True)
-        # quit now: Python would otherwise wait for every background job to finish first.
-        # The scan's files are written to a .tmp copy and swapped in, so quitting can't corrupt them.
-        os._exit(0)
+        quit_now()
 
 
 if __name__ == "__main__":

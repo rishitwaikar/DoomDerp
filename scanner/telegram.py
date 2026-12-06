@@ -17,7 +17,7 @@ from datetime import datetime
 import requests
 
 API = "https://api.telegram.org"
-WATCH_LINE = re.compile(r"\[\[([A-Z]{1,5}(?:-[A-Z])?)\]\]")
+WATCH_LINE = re.compile(r"\[\[([A-Z^][A-Z0-9]{0,11}(?:[-.=][A-Z0-9.]{1,5})?)\]\]")     # [[NVDA]], [[BRK-B]], [[BTCUSDT]], [[EURUSD=X]], [[SHEL.L]]
 
 
 # ---------------------------------------------------------------- blocks: host -> text
@@ -76,7 +76,7 @@ def b_portfolio(host):
         return "*Portfolio*\n" + (p.get("error") or "No positions entered (Portfolio tab).")
     t = p["totals"]
     usd = lambda x: ("-" if x < 0 else "+") + f"${abs(x):,.0f}"
-    return (f"*Portfolio*\nBehaves like {t['bwd']:+.0f} SPY shares ({usd(t['bwd_dollars'])} of market exposure).\n"
+    return (f"*Portfolio*\nBehaves like {t['bwd']:+g} {t['bench']} {t['unit']} ({usd(t['bwd_dollars'])} of market exposure).\n"
             + "\n".join(f"Market {w['move']:+d}%: {usd(w['pl'])}" for w in p["whatif"]) + f"\nHedge idea: {p['hedges'][0]['title']}")
 
 

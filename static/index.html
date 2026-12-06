@@ -3,11 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>DoomDerp Stock Screener</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23f39f41'/%3E%3Cpath d='M6 22l7-7 5 4 8-10' stroke='black' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<title>DoomDerp</title>
+<link rel="icon" id="fav" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23f39f41'/%3E%3Cpath d='M6 22l7-7 5 4 8-10' stroke='black' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/static/style.css">
 <link rel="stylesheet" href="/static/options.css">
-<link rel="stylesheet" href="/static/doomderp.css">
+<script>
+/* Settings > Theme, remembered by this browser: "evil" (EvilCharts, the default) or "doomderp". Exactly one theme stylesheet is loaded. */
+(function () { var t = "evil"; try { if (localStorage.getItem("dd_theme") === "doomderp") t = "doomderp"; } catch (e) {}
+  document.documentElement.dataset.theme = t;
+  if (t === "evil") { var f = document.getElementById("fav"); f.href = f.href.replace("%23f39f41", "%234caf50"); }
+  document.write('<link rel="stylesheet" href="/static/' + (t === "evil" ? "evilcharts" : "doomderp") + '.css">'); })();
+</script>
 <script>
 /* Show any script error on the page instead of a silent blank screen. */
 window.addEventListener("error", function (e) {
@@ -18,7 +24,9 @@ window.addEventListener("error", function (e) {
     (document.body || document.documentElement).appendChild(b); }
   if (b.textContent) return;                               // keep the first error: later ones are usually its consequences
   b.textContent = "Page error: " + (e.message || e.type) + (e.filename ? "\n" + e.filename.replace(location.origin, "") + ":" + e.lineno + ":" + e.colno : "") +
-    (e.target && e.target.src ? "\nCould not load " + e.target.src.replace(location.origin, "") + ". Is app.py running?" : "");
+    (e.target && e.target.src ? "\nCould not load " + e.target.src.replace(location.origin, "") + ". The app is not answering: if it is restarting (switching market or data source takes up to a minute with OpenBB), this page reloads by itself when it is back. Otherwise start it with python3 run.py." : "");
+  if (e.target && e.target.src && !window.__wait) window.__wait = setInterval(function () {       // the app was down when the page loaded: come back when it answers
+    fetch("/api/status").then(function (r) { if (r.ok) location.reload(); }, function () {}); }, 2000);
 }, true);
 </script>
 </head>
@@ -27,7 +35,7 @@ window.addEventListener("error", function (e) {
   <div class="brand">
     <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><rect width="32" height="32" fill="var(--accent)"/><path d="M6 22l7-7 5 4 8-10" stroke="#000" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
     <div>
-      <h1>DoomDerp Stock Screener</h1>
+      <h1>DoomDerp <select id="marketSel" aria-label="Market" title="Markets: each one has its own data, notes and portfolio. Add your own in scanner/markets.py" style="margin-left:10px;font-size:13px;vertical-align:middle"></select></h1>
       <div class="sub" id="genInfo">No scan yet</div>
     </div>
   </div>
@@ -45,18 +53,25 @@ window.addEventListener("error", function (e) {
   </div>
 </header>
 
-<div id="demoBar" class="warnbox" hidden style="margin:0;display:none;align-items:center;gap:12px;flex-wrap:wrap"><span><b>Demo data.</b> These companies and prices are made up so you can try every tab right away.</span><button class="btn primary sm" id="btnGoLive" title="Switches to Yahoo Finance and downloads about 2 years of daily prices for every US stock. Takes 15 to 30 minutes, once; the app stays usable meanwhile.">Load the real market</button><button class="btn sm" id="btnGoQuick" title="Switches to Yahoo Finance but downloads only the 200 largest companies (a minute or two): enough to test with real data. Run Full scan later for everything.">Quick test: 200 largest</button><span class="muted" id="demoMsg"></span></div>
+<div id="demoBar" class="warnbox" hidden style="margin:0;display:none;align-items:center;gap:12px;flex-wrap:wrap"><span id="demoText"><b>Demo data.</b> These companies and prices are made up so you can try every tab right away.</span><button class="btn primary sm" id="btnGoLive" title="Switches to Yahoo Finance and downloads about 2 years of daily prices for every US stock. Takes 15 to 30 minutes, once; the app stays usable meanwhile.">Load the real market</button><button class="btn sm" id="btnGoQuick" title="Switches to Yahoo Finance but downloads only the 200 largest companies (a minute or two): enough to test with real data. Run Full scan later for everything.">Quick test: 200 largest</button><span class="muted" id="demoMsg"></span></div>
 
 <nav class="tabs" role="tablist">
   <button data-tab="notes" data-href="/notes" title="Notes: your Markdown notes as a 3D graph, with an AI assistant (hide in Settings)">Notes</button>
   <button role="tab" data-tab="screens" class="active">Screens</button>
   <button role="tab" data-tab="market">Market</button>
+  <button role="tab" data-tab="bscreens">Screens</button>
+  <button role="tab" data-tab="bbacktest">Backtest</button>
+  <button role="tab" data-tab="bdeploy" title="Bots running on pretend money, and what each one is doing right now">Paper deploy</button>
+  <button role="tab" data-tab="bnautilus" title="NautilusTrader: an event-driven backtest and live-trading engine">NautilusTrader</button>
+  <button role="tab" data-tab="bhumming" title="Hummingbot: market-making and exchange bots for crypto">Hummingbot</button>
   <button role="tab" data-tab="calendar">Calendar</button>
   <button role="tab" data-tab="insiders">Insiders</button>
-  <button role="tab" data-tab="backtest">Backtest</button>
+  <button role="tab" data-tab="value" title="A portfolio of stocks measured against plain cheapness and safety checks">Value</button>
   <button role="tab" data-tab="credit">Credit</button>
   <button role="tab" data-tab="options" title="Position designer: payoff, probability and how to manage an option trade">Options</button>
+  <button role="tab" data-tab="vol" title="A stock's implied-volatility surface in 3D, from its option chains">Volatility</button>
   <button role="tab" data-tab="portfolio" title="Your positions as one number (beta-weighted delta) and how to hedge it">Portfolio</button>
+  <button role="tab" data-tab="obb" title="Every data command of the OpenBB packages on this computer: SEC, Cboe, CFTC, Treasury, Fed, ECB, IMF, OECD, FINRA, Deribit and more">OpenBB</button>
   <button role="tab" data-tab="search">Search</button>
   <button role="tab" data-tab="settings" class="right gear" title="Settings &amp; log" aria-label="Settings">⚙</button>
 </nav>
@@ -87,14 +102,14 @@ window.addEventListener("error", function (e) {
     <p class="hint" id="screensHint"></p>
     <div class="empty" id="emptyScreens" hidden>
       <h2>No scan data yet</h2>
-      <p>Press <b>Full scan</b> to download the US market from Yahoo Finance, or <b>Quick scan</b> for just the 200 largest companies (a minute or two). The first run downloads about 2 years of daily bars for every stock and takes roughly 15–30 minutes on the default "balanced" speed. That's deliberate, so Yahoo doesn't rate-limit you. After that, <b>Update prices</b> only fetches the missing days.</p>
+      <p id="emptyText">Press <b>Full scan</b> to download the US market from Yahoo Finance, or <b>Quick scan</b> for just the 200 largest companies (a minute or two). The first run downloads about 2 years of daily bars for every stock and takes roughly 15–30 minutes on the default "balanced" speed. That's deliberate, so Yahoo doesn't rate-limit you. After that, <b>Update prices</b> only fetches the missing days.</p>
     </div>
   </section>
 
   <!-- ================= MARKET ================= -->
   <section id="tab-market" class="tab">
     <div id="marketCards" class="cards"></div>
-    <div class="card">
+    <div class="card" id="vixCard">
       <h3>VIX <span class="muted" id="vixInfo"></span></h3>
       <div id="vixChart"></div>
       <p class="hint">The CBOE Volatility Index (Yahoo ^VIX): what S&amp;P 500 options charge for the next 30 days. Below 20 is calm, 20 to 30 elevated, above 30 stressed. Dashed line: its 20-day average.</p>
@@ -106,9 +121,38 @@ window.addEventListener("error", function (e) {
       <p class="hint">The share of stocks in your scan trading above their 20, 50 and 200-day simple moving averages. Computed from cached prices; no requests.</p>
     </div>
     <div class="card">
-      <h3>Industries <span class="muted">· median return of each industry's stocks (5 or more stocks trading $1M+ a day) · click a heading to sort, a row to list its stocks</span></h3>
+      <h3>Industries <span class="muted" id="indTitle">· median return of each industry's stocks (5 or more stocks trading $1M+ a day) · click a heading to sort, a row to list its stocks</span></h3>
       <div class="tablewrap" style="max-height:520px"><table class="grid" id="tblInd"></table></div>
     </div>
+  </section>
+
+  <!-- ================= BOT market: Screens, Backtest, Paper deploy (static/bot.js, scanner/bots.py) ================= -->
+  <section id="tab-bscreens" class="tab"><div class="card" id="botCfg"></div><div id="bsOut"></div></section>
+  <section id="tab-bbacktest" class="tab"><div id="bbOut"></div></section>
+  <section id="tab-bdeploy" class="tab"><div id="bdOut"></div></section>
+  <section id="tab-bnautilus" class="tab"><div id="bnOut"></div></section>
+  <section id="tab-bhumming" class="tab"><div id="bhOut"></div></section>
+
+  <!-- ================= VOLATILITY (static/vol.js; the numbers come from scanner/options.py) ================= -->
+  <section id="tab-vol" class="tab">
+    <div class="card" id="volSurfCard"><h3>Volatility surface <span class="muted">· what the option market expects, by strike and by expiry</span></h3>
+      <div class="filters"><label>Ticker<input type="text" id="volTicker" placeholder="e.g. SPY" autocomplete="off" style="width:120px;text-transform:uppercase"></label>
+        <button class="btn sm primary" id="volGo">Show</button> <span class="muted" id="volMsg"></span></div></div>
+    <div id="volOut"></div>
+    <div id="volMap"></div>
+  </section>
+
+  <!-- ================= OPENBB (static/obb.js, scanner/obbx.py) ================= -->
+  <section id="tab-obb" class="tab"><div id="obbOut"></div></section>
+
+  <!-- ================= VALUE (static/value.js, scanner/value.py) ================= -->
+  <section id="tab-value" class="tab">
+    <div class="card"><h3>Value analysis <span class="muted">· a list of stocks against six plain cheapness and safety checks</span></h3>
+      <div class="form"><label style="flex:1">Stocks (up to 40, separated by commas)<input type="text" id="valTickers" autocomplete="off" style="width:100%;text-transform:uppercase"></label></div>
+      <div class="form" style="margin-top:8px"><button class="btn primary" id="valGo">Analyse</button> <button class="btn" id="valSample">Sample portfolio</button>
+        <button class="btn" id="valBacktest" title="Opens the Bot market and backtests this list as an equal-money basket, against the full scorecard">Backtest on Bot</button> <span class="muted" id="valMsg"></span></div>
+    </div>
+    <div id="valOut"></div>
   </section>
 
   <!-- ================= CALENDAR ================= -->
@@ -159,27 +203,7 @@ window.addEventListener("error", function (e) {
       <div class="card"><h3>Biggest buyers <span class="muted">· largest open-market purchases</span></h3><div class="tablewrap" style="max-height:420px"><table class="grid" id="tblInsTop"></table></div></div>
     </div>
     <div class="card"><h3>Trades <span class="muted" id="insCount"></span></h3><div class="tablewrap" style="max-height:640px"><table class="grid" id="tblIns"></table></div>
-      <p class="hint" style="margin-top:10px">Example data only. In the US, company insiders and members of Congress both have to disclose their trades publicly; plug a real source into <code>scanner/insiders.py</code>.</p></div>
-  </section>
-
-  <!-- ================= BACKTEST (static/backtest.js, scanner/backtest.py) ================= -->
-  <section id="tab-backtest" class="tab">
-    <div class="card">
-      <form class="inline" id="btForm" autocomplete="off" style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
-        <label>Strategy<select id="btSid" style="min-width:260px"></select></label>
-        <label>Hold top N<input type="number" id="bt_top" min="1" max="200" step="1" style="width:80px"></label>
-        <label>Min price $<input type="number" id="bt_min_price" min="0" step="1" style="width:80px"></label>
-        <label>Min $vol (M)<input type="number" id="bt_min_dvol_m" min="0" step="1" style="width:80px"></label>
-        <label title="Charged on what is bought and sold at each rebalance">Cost (basis points)<input type="number" id="bt_cost_bps" min="0" step="1" style="width:80px"></label>
-        <button class="btn primary" type="submit" id="btRun">Run backtest</button>
-        <span id="btMsg" class="muted"></span>
-      </form>
-      <p class="hint" id="btDesc" style="margin-top:8px"></p>
-      <p class="hint" id="btData" style="margin-top:0"></p>
-      <button class="btn sm" id="btDl" title="Yahoo, 1 request per stock trading $1M+ a day in your scan; runs in the background">Download 10 years of prices</button>
-    </div>
-    <div id="btOut"></div>
-    <p class="hint"><b>Read this first.</b> These are plain templates on Yahoo daily prices, not tuned and not advice. The stock list is today's, so companies that went bankrupt or were delisted are missing (survivorship bias): real results would have been worse. Trades happen at the month-end close with the cost you set; no slippage, taxes or dividends beyond Yahoo's adjusted prices. Add your own strategy in <code>scanner/backtest.py</code>.</p>
+      <p class="hint" style="margin-top:10px">Example data unless Settings → Data source is OpenBB. In the US, company insiders and members of Congress both have to disclose their trades publicly.</p></div>
   </section>
 
   <!-- ================= CREDIT (scanner/credit.py) ================= -->
@@ -193,7 +217,7 @@ window.addEventListener("error", function (e) {
       <p class="hint" style="margin:6px 0 0">Type a ticker: its textbook credit ratios from the latest annual statements on Yahoo (about 4 requests).</p>
       <div id="crCompany"></div>
     </div>
-    <p class="hint neg" style="max-width:none"><b>Example data.</b> The two gauges below show made-up readings so you can see the layout; nothing is downloaded for them. The ticker lookup above is real (Yahoo).</p>
+    <p class="hint neg" id="crDemo" style="max-width:none"></p>
     <div id="crGauges" class="cards"></div>
     <p class="hint">Company ratios come straight from reported figures, so a one-off write-down reads as weak interest cover: check the filing before acting. The Altman Z-score was built for manufacturers and does not suit banks or insurers. Not advice.</p>
   </section>
@@ -226,7 +250,7 @@ window.addEventListener("error", function (e) {
       <div class="card"><h3>Hedge the whole portfolio</h3><div id="pfHedges"></div></div>
     </div>
     <div class="card"><h3>Position by position</h3><div class="tablewrap"><table class="grid" id="pfTable"></table></div></div>
-    <p class="hint">Entry price and entry date are optional: with them the table shows each position's profit or loss and how long you have held it. <b>Acts like</b> = beta-weighted delta: how many SPY shares the whole portfolio behaves like, with each stock's beta measured against SPY over the last year of daily closes. Option deltas are Black-Scholes estimates with volatility taken from the stock's last 20 sessions, and hedge prices are estimates too: check real quotes in the Options tab. The what-if table is a straight line and ignores how option deltas change as prices move. Nothing here places an order. Not advice.</p>
+    <p class="hint" id="pfHint">Entry price and entry date are optional: with them the table shows each position's profit or loss and how long you have held it. <b>Acts like</b> = beta-weighted delta: how many SPY shares the whole portfolio behaves like, with each stock's beta measured against SPY over the last year of daily closes. Option deltas are Black-Scholes estimates with volatility taken from the stock's last 20 sessions, and hedge prices are estimates too: check real quotes in the Options tab. The what-if table is a straight line and ignores how option deltas change as prices move. Nothing here places an order. Not advice.</p>
   </section>
 
   <!-- ================= SEARCH (single-stock research) ================= -->
@@ -253,12 +277,28 @@ window.addEventListener("error", function (e) {
         <span id="s_tabs" style="display:flex;flex-direction:column;gap:6px;margin-top:6px">
           <label class="chk"><input type="checkbox" data-tab="notes"> <b>Notes</b>: your Markdown notes as a 3D graph, with an AI assistant</label>
           <label class="chk"><input type="checkbox" data-tab="calendar"> <b>Calendar</b>: earnings and economic events</label>
-          <label class="chk"><input type="checkbox" data-tab="insiders"> <b>Insiders</b>: insider and Congress trades (example data only)</label>
-          <label class="chk"><input type="checkbox" data-tab="backtest"> <b>Backtest</b></label>
-          <label class="chk"><input type="checkbox" data-tab="credit"> <b>Credit</b>: company credit ratios from Yahoo; example gauges</label>
+          <label class="chk"><input type="checkbox" data-tab="insiders"> <b>Insiders</b>: insider trades (example data; real with OpenBB as the data source)</label>
+          <label class="chk"><input type="checkbox" data-tab="credit"> <b>Credit</b>: company credit ratios from Yahoo; gauges are examples, or real with OpenBB</label>
           <label class="chk"><input type="checkbox" data-tab="options"> <b>Options</b>: the position designer</label>
           <label class="chk"><input type="checkbox" data-tab="portfolio"> <b>Portfolio</b>: beta-weighted delta and hedges</label>
         </span>
+      </div>
+      <div class="card">
+        <h3>Theme</h3>
+        <div class="form"><label>Colours<select id="s_theme"><option value="evil">EvilCharts (black, green and red)</option><option value="doomderp">Doomderp (amber on black, square)</option></select></label></div>
+        <p class="hint">Remembered by this browser. Make your own: docs/SETUP.md, "A different theme".</p>
+      </div>
+      <div class="card">
+        <h3>Data source <span class="muted" id="srcState"></span></h3>
+        <div class="form">
+          <label>Daily prices from<select id="s_data_source"><option value="yahoo">Yahoo Finance (built in)</option><option value="openbb">OpenBB</option></select></label>
+          <label title="The OpenBB provider to ask, in lower case: yfinance, fmp, polygon, tiingo, intrinio, alpha_vantage, ...">OpenBB provider<input type="text" id="s_openbb_provider" placeholder="yfinance" style="width:140px"></label>
+        </div>
+        <div class="form"><label title="Free from the St. Louis Fed's FRED website (My Account > API Keys). Only needed for the Credit tab's gauges. Kept in data/settings.json on this computer.">FRED API key <span class="muted" id="fredState"></span><input type="password" id="s_fred_api_key" placeholder="paste to add or replace" autocomplete="off" style="width:300px"></label></div>
+        <div class="form"><label title="The SEC asks every program that reads its filings to say who is asking. Used only in the requests your own computer sends to sec.gov; kept in data/settings.json. Blank switches this off.">SEC identity: your name and e-mail <span class="muted" id="edgarState"></span><input type="text" id="s_edgar_identity" placeholder="Jane Doe jane@example.com" autocomplete="off" style="width:300px"></label></div>
+        <button class="btn primary" id="btnSrcSave">Save</button> <button class="btn ghost" id="btnFredClear">Remove FRED key</button> <span id="srcMsg" class="muted"></span>
+        <p class="hint">Optional. <a href="https://github.com/openbq-org/OpenBB" target="_blank" rel="noopener">OpenBB</a> is a separate open-source package that reaches many data providers through one interface. <code>python3 run.py</code> installs it on the first run; then pick it here. The FRED key above is all the Credit gauges need; keys for other providers go in OpenBB's own <code>~/.openbb_platform/user_settings.json</code>. It then supplies the daily price history for scans, charts and backtests, the <b>Credit</b> gauges (FRED; needs a free FRED API key in that file) and the <b>Insiders</b> tab (company filings; no key). Tick those two tabs under Tabs to see them. The stock list, fundamentals, options and Search still come from Yahoo; crypto keeps using Binance. Details: docs/SETUP.md.</p>
+        <p class="hint"><b>SEC filings.</b> With an SEC identity saved above, the Search tab on the US market reads 8 to 12 quarters and 5 years of financials from each company's own filings, and the Value tab works out P/E, P/B, margin and free-cash-flow yield from them, through <a href="https://github.com/dgunning/edgartools" target="_blank" rel="noopener">edgartools</a> (open source, MIT, by Dwight Gunning; <code>python3 run.py</code> installs it). Your computer downloads them from sec.gov under your name; this app ships no SEC data. Without it, both use Yahoo.</p>
       </div>
       <div class="card">
         <h3>Yahoo request speed</h3>
@@ -333,9 +373,13 @@ window.addEventListener("error", function (e) {
 </aside>
 <div id="toast" class="toast" hidden></div>
 
+<script src="/api/market.js"></script>
 <script src="/static/options.js"></script>
 <script src="/static/deschart.js"></script>
 <script src="/static/app.js"></script>
-<script src="/static/backtest.js"></script>
+<script src="/static/bot.js"></script>
+<script src="/static/value.js"></script>
+<script src="/static/obb.js"></script>
+<script src="/static/vol.js"></script>
 </body>
 </html>
