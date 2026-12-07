@@ -1,11 +1,11 @@
-/* Bot market (scanner/bots.py): Screens, Backtest, DoomBT (scanner/doombt.py) and Paper deploy for rule-based bots on daily bars.
+/* Bot market (scanner/bots.py): Screens, Backtest and DoomBT (scanner/doombt.py) for rule-based bots on daily bars.
    The rules and statistics follow the Quant Math reference by Khairallah AL-Awady at OpenVibes (openvibes.si/quant-math). */
 (() => {
 "use strict";
 const {$, $$, api, esc, num, pct, plot, stat, toast, MKT} = window.APP;
 if (!MKT.bot) return;
 const KEY = "ss2_bot_cfg";
-let INFO = null, TAB = "bscreens", TIMER = null;
+let INFO = null, TAB = "bscreens";
 const CFG = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })();      // {kind, markets: [], params: {kind: {}}, common: {}}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(CFG)); } catch {} };
 const usd = v => v == null ? "–" : (v < 0 ? "−$" : "$") + num(Math.abs(v), 0);
@@ -31,8 +31,8 @@ function drawCfg() {
       <label class="chk" style="margin-left:10px"><input type="checkbox" id="botAll"${all ? " checked" : ""}> All markets</label>
       ${INFO.markets.map(m => `<label class="chk" style="margin-left:10px" title="${m.have ? m.symbols.toLocaleString() + " symbols cached" : "No prices yet: open this market in the Markets menu once"}"><input type="checkbox" data-m="${m.id}"${CFG.markets.includes(m.id) && m.have ? " checked" : ""}${m.have ? "" : " disabled"}> ${esc(m.name)}${m.have ? (m.demo ? ' <span class="muted">(demo data)</span>' : "") : ' <span class="muted">(not loaded)</span>'}</label>`).join("")}</div>
     ${TAB === "bdoombt" ? doomCfg(k) : ""}
-    <div class="form" style="margin-top:8px">${TAB === "bdeploy" ? `<label>Name<input type="text" id="botName" maxlength="60" placeholder="${esc(k.name)}" style="width:220px"></label><label>Pretend money ($)<input type="number" id="botEq" value="100000" min="100" step="1000" style="width:130px"></label>` : ""}
-      <button class="btn primary" id="botRun">${{bscreens: "Run screen", bbacktest: "Run backtest", bdoombt: "Run DoomBT", bdeploy: "Deploy paper bot"}[TAB]}</button> <span class="muted" id="botMsg"></span></div>
+    <div class="form" style="margin-top:8px">
+      <button class="btn primary" id="botRun">${{bscreens: "Run screen", bbacktest: "Run backtest", bdoombt: "Run DoomBT"}[TAB]}</button> <span class="muted" id="botMsg"></span></div>
     ${TAB === "bbacktest" ? `<p class="hint" style="max-width:none;margin-top:8px"><button class="btn sm" id="botHist"${INFO.history.running ? " disabled" : ""}>Download 10 years of history</button> <span id="botHistMsg">${histText()}</span></p>` : ""}
     <p class="hint" style="max-width:none">Notes behind this rule: ${k.notes.map(esc).join(" · ")}. Bots use each ticked market's most-traded symbols from its cached prices; to refresh them, open that market and press Update prices.</p>`;
   $("#botKind").onchange = e => { CFG.kind = e.target.value; save(); drawCfg(); };
@@ -56,13 +56,11 @@ async function run() {
   if (!CFG.markets.length) return toast("Tick at least one market");
   if (TAB === "bdoombt") return runDoom();
   $("#botMsg").textContent = "Working…"; $("#botRun").disabled = true;
-  const path = {bscreens: "screen", bbacktest: "backtest", bdeploy: "deploy"}[TAB];
-  const extra = TAB === "bdeploy" ? {name: $("#botName").value.trim(), equity: $("#botEq").value} : {};
-  const r = await api("/api/bot/" + path, Object.assign(body(), extra)).catch(e => ({error: String(e)}));
+  const path = {bscreens: "screen", bbacktest: "backtest"}[TAB];
+  const r = await api("/api/bot/" + path, body()).catch(e => ({error: String(e)}));
   $("#botRun").disabled = false; $("#botMsg").textContent = "";
   if (r.error) { $("#botMsg").innerHTML = `<span class="neg">${esc(r.error)}</span>`; return; }
-  ({bscreens: drawScreen, bbacktest: drawBacktest, bdeploy: drawPaper})[TAB](r);
-  if (TAB === "bdeploy") toast("Paper bot deployed");
+  ({bscreens: drawScreen, bbacktest: drawBacktest})[TAB](r);
 }
 const demoNote = d => d && d.length ? `<p class="hint neg" style="max-width:none"><b>Demo prices</b> for: ${d.map(esc).join(", ")}. Those markets have not been loaded for real yet, so these results are on made-up prices.</p>` : "";
 
@@ -93,7 +91,7 @@ function drawNautilus() {
       <label>Pretend money ($)<input type="number" id="bnCash" value="100000" min="100" step="1000" style="width:130px"></label><button class="btn primary" id="bnRun">Run in NautilusTrader</button> <span class="muted" id="bnMsg"></span></div>
       <p class="hint" style="max-width:none">This runs NautilusTrader's own example strategy (EMA cross: buy when the fast average crosses above the slow one, sell and go short when it crosses below) on one symbol's cached daily bars, order by order, inside its simulated exchange. It is a first step: write your own strategies in <code>scanner/nautilus.py</code>, where the instrument is a simplified stand-in (whole units, US dollars, no fees).</p>`
       : `<p>NautilusTrader is not installed in this app's environment. <code>python3 run.py</code> installs it when it starts (it needs Python 3.12 or newer and is a large download). To install it by hand:</p><pre>.venv/bin/pip install nautilus_trader        (Windows: .venv\\Scripts\\pip install nautilus_trader)</pre><p class="muted">Then start the app again.</p>`}
-    <p class="hint" style="max-width:none">NautilusTrader is open source under the LGPL-3.0 licence, by Nautech Systems: <a href="https://nautilustrader.io" target="_blank" rel="noopener">nautilustrader.io</a>. DoomTrader only calls it; none of its code is included here.</p></div><div id="bnRes"></div>`;
+    <p class="hint" style="max-width:none">NautilusTrader is open source under the LGPL-3.0 licence, by Nautech Systems: <a href="https://nautilustrader.io" target="_blank" rel="noopener">nautilustrader.io</a>. DoomTerminal only calls it; none of its code is included here.</p></div><div id="bnRes"></div>`;
   if (!n.installed) return;
   $("#bnMkt").onchange = () => fillSymbols("#bnMkt", "#bnSym", "#bnList"); fillSymbols("#bnMkt", "#bnSym", "#bnList");
   $("#bnRun").onclick = async () => {
@@ -245,27 +243,6 @@ function drawDoom(r) {
   fan($("#bx4"), {d: w.d, grey: w.perm_curves, lines: [{pts: w.curve, color: red}]}); hist($("#bx4h"), w.perm_pf, w.pf);
 }
 
-// ---------------------------------------------------------------- Paper deploy
-async function loadPaper() { const r = await api("/api/bot/paper").catch(() => null); if (r) drawPaper(r); }
-function drawPaper(r) {
-  const out = $("#bdOut");
-  out.innerHTML = (r.bots || []).map(b => b.error ? `<div class="card"><h3>${esc(b.name)} <span class="muted">· ${esc(b.kind_name)}</span></h3><p class="neg">${esc(b.error)}</p><button class="btn sm ghost" data-rm="${esc(b.id)}">Remove</button></div>` :
-    `<div class="card"><h3>${esc(b.name)} <span class="muted">· ${esc(b.kind_name)} · ${b.markets.map(esc).join(", ")} · since ${esc(b.start)}</span> ${b.halted ? '<span class="tag r">Halted</span>' : '<span class="tag g">Running</span>'}</h3>${demoNote(b.demo)}
-      <div class="mstats">${stat("Equity", usd(b.equity), `started with ${usd(b.equity0)}`)}${stat("Profit / loss", `${b.pl >= 0 ? "+" : ""}${usd(b.pl)}`, pct(b.ret, 2), b.pl >= 0 ? "--good" : "--bad")}${stat("Fall from its high", num(b.dd, 1) + "%", b.limit ? `kill switch at ${num(b.limit, 1)}%` : "no kill-switch level")}${stat("Invested", num(b.gross, 0) + "%", `${b.net > 0 ? "+" : ""}${num(b.net, 0)}% net${b.risk ? ` · ${num(b.risk.vol, 0)}% yearly vol · 1-day 95% loss ≈ ${usd(b.risk.var95)}` : ""}`)}</div>
-      <h4 style="margin:12px 0 4px">What it is doing right now <span class="muted">· prices as of ${esc(b.asof)}</span></h4>
-      <ul class="checks">${b.doing.map(d => `<li><span class="unk">◆</span>${esc(d)}</li>`).join("")}</ul>
-      ${b.curve.eq.length > 1 ? `<div data-curve="${esc(b.id)}" style="margin-top:8px"></div>` : ""}
-      ${b.positions.length ? `<h4 style="margin:12px 0 4px">Positions</h4><div class="tablewrap" style="max-height:320px"><table class="grid"><thead><tr><th class="l">Position</th><th class="l">Market</th><th class="l">Side</th><th class="l">Since</th><th>Weight</th><th>Value</th><th>Units</th><th>Price</th><th>${esc(b.positions[0].ind_name)}</th></tr></thead><tbody>
-        ${b.positions.map(x => `<tr><td class="l"><span class="tk">${esc(x.label)}</span></td><td class="l muted">${esc(x.market)}</td><td class="l">${sigTag(x.signal)}</td><td class="l">${esc(x.since || "")}</td><td>${pct(x.weight, 1)}${x.weight_x ? ` / ${pct(x.weight_x, 1)}` : ""}</td><td>${usd(x.value)}</td><td>${x.units == null ? "–" : num(x.units, Math.abs(x.units) >= 100 ? 0 : 4)}</td><td>${px(x.price)}</td><td>${x.ind == null ? "–" : num(x.ind, 2)}</td></tr>`).join("")}</tbody></table></div>` : ""}
-      ${b.trades.length ? `<h4 style="margin:12px 0 4px">Trades <span class="muted">· newest first, at that day's close</span></h4><div class="tablewrap" style="max-height:220px"><table class="grid"><thead><tr><th class="l">Date</th><th class="l">Symbol</th><th class="l">Action</th><th>Price</th></tr></thead><tbody>
-        ${b.trades.map(t => `<tr><td class="l">${esc(t.date)}</td><td class="l"><span class="tk">${esc(t.sym)}</span></td><td class="l">${esc(t.action)}</td><td>${px(t.price)}</td></tr>`).join("")}</tbody></table></div>` : ""}
-      <div style="margin-top:10px"><button class="btn sm ghost" data-rm="${esc(b.id)}">Remove this bot</button></div></div>`).join("")
-    || `<div class="card muted">No paper bots yet. Pick a rule and markets above and press Deploy paper bot.</div>`;
-  out.insertAdjacentHTML("beforeend", `<p class="hint" style="max-width:none">A paper bot starts on the latest cached bar and is replayed from there every time this tab loads, so it moves forward only when you update prices in its markets (Markets menu, Update prices). It stops itself if its fall from a high passes ${INFO.kill}× the worst fall of its own backtest.</p>${CREDIT}`);
-  (r.bots || []).forEach(b => { const el = out.querySelector(`[data-curve="${b.id}"]`); if (el) plot(el, {h: 180, x: {cat: b.curve.d}, y: {fmt: v => "$" + num(v, 0)}, series: [{name: "Equity", pts: b.curve.eq.map((y, i) => [i, y])}]}); });
-  $$("[data-rm]", out).forEach(x => x.onclick = async () => drawPaper(await api("/api/bot/deploy", {remove: x.dataset.rm})));
-}
-
 async function show(tab) {
   TAB = tab;
   if (!INFO) INFO = await api("/api/bot/info");
@@ -275,13 +252,10 @@ async function show(tab) {
   }
   const own = {bnautilus: drawNautilus}[tab];
   $("#botCfg").hidden = !!own;
-  clearInterval(TIMER);
   if (own) return own();
   $("#tab-" + tab).prepend($("#botCfg"));          // one settings card, moved to whichever Bot tab is open
   drawCfg();
-  clearInterval(TIMER);
   if (tab === "bdoombt") pollDoom();
-  if (tab === "bdeploy") { loadPaper(); TIMER = setInterval(() => $("#tab-bdeploy").classList.contains("active") && loadPaper(), 60000); }
 }
 window.BOT = {show};
 })();

@@ -1,4 +1,4 @@
-/* DoomTrader - dashboard logic (vanilla JS, no build step). */
+/* DoomTerminal - dashboard logic (vanilla JS, no build step). */
 (() => {
 "use strict";
 
@@ -190,7 +190,7 @@ $("#btnCopy").onclick = async () => {
 };
 async function sendTv(what, msg) {                     // Television (scanner/television.py): the live app, or the rows on screen as a snapshot
   const r = await api("/api/television", what === "live" ? {what} : {what, tickers: S.filtered.slice(0, 100).map(x => x.t)}).catch(e => ({error: String(e)}));
-  const text = r.error || (r.created ? "On Television now, in the DoomTrader channel." : "Updated on Television.");
+  const text = r.error || (r.created ? "On Television now, in the DoomTerminal channel." : "Updated on Television.");
   if (msg) msg.innerHTML = r.error ? `<span class="neg">${esc(text)}</span>` : esc(text); else toast(text, r.error ? 7000 : 3000);
 }
 $("#btnTv").onclick = () => sendTv("screen");
@@ -200,7 +200,7 @@ $("#btnTvClear").onclick = async () => { const r = await api("/api/television", 
 async function tvState() {                             // the Screens button only appears while Television is running
   const t = await api("/api/television").catch(() => ({}));
   $("#btnTv").hidden = !t.healthy;
-  $("#tvState").textContent = t.healthy ? "· running" + (t.ours ? "" : " (not started by DoomTrader)") : t.installed ? "· installed, not running" + (t.error ? " (" + t.error + ")" : "") : "· not installed: needs Node.js 22.12+, then python3 run.py";
+  $("#tvState").textContent = t.healthy ? "· running" + (t.ours ? "" : " (not started by DoomTerminal)") : t.installed ? "· installed, not running" + (t.error ? " (" + t.error + ")" : "") : "· not installed: needs Node.js 22.12+, then python3 run.py";
   $("#btnTvLive").disabled = $("#btnTvScreen").disabled = $("#btnTvClear").disabled = !t.healthy;
   $("#btnTvPower").disabled = !t.installed || (t.healthy && !t.ours); $("#btnTvPower").textContent = t.healthy ? "Stop Television" : "Start Television"; $("#btnTvPower").dataset.on = t.healthy ? "1" : "";
   $("#tvAuto").checked = !!t.autostart; $("#tvAuto").disabled = !t.installed;

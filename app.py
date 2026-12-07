@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""DoomTrader - local web app.
+"""DoomTerminal - local web app.
 
     python3 app.py            # opens http://127.0.0.1:8765 in your browser
     python3 app.py --check    # quick connectivity test (about 5 requests)
@@ -244,7 +244,7 @@ def no_nan(x):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "DoomTrader/1.0"
+    server_version = "DoomTerminal/1.0"
 
     def log_message(self, fmt, *args):  # quiet
         pass
@@ -381,8 +381,6 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, dict(bots.info(), doombt={"ranges": doombt.RANGES, "max_perms": doombt.MAX_PERMS}))
             if u.path == "/api/bot/doombt":                   # progress and result of a DoomBT run (scanner/doombt.py)
                 return self._send(200, doombt.status())
-            if u.path == "/api/bot/paper":
-                return self._send(200, {"bots": bots.paper()})
             if u.path == "/api/obb/catalog":                  # OpenBB tab (scanner/obbx.py)
                 if not sources.OPENBB:
                     return self._send(200, {"off": True})
@@ -529,7 +527,7 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     if b.get("what") in ("start", "stop"):
                         ok = television.serve() if b["what"] == "start" else television.stop()
-                        return self._send(200, {"ok": ok} if ok or b["what"] == "stop" else {"error": "Television's server did not answer within 15 seconds: see data/television/doomtrader-server.log"})
+                        return self._send(200, {"ok": ok} if ok or b["what"] == "stop" else {"error": "Television's server did not answer within 15 seconds: see data/television/doomterminal-server.log"})
                     if b.get("what") == "autostart":
                         s = eng.load_settings()
                         s["tv_autostart"] = bool(b.get("on"))
@@ -548,7 +546,7 @@ class Handler(BaseHTTPRequestHandler):
                     if b.get("what") == "clear":
                         return self._send(200, television.clear())
                     if b.get("what") == "live":
-                        return self._send(200, television.put(f"DoomTrader · live ({markets.CUR['name']})", url=f"http://127.0.0.1:{PORT}/"))
+                        return self._send(200, television.put(f"DoomTerminal · live ({markets.CUR['name']})", url=f"http://127.0.0.1:{PORT}/"))
                     by = {r["t"]: r for r in ENGINE.rows()}
                     rows = [by[t] for t in dict.fromkeys(ticker(x) for x in (b.get("tickers") or [])[:100]) if t in by]
                     if not rows:
@@ -585,7 +583,7 @@ class Handler(BaseHTTPRequestHandler):
                 eng.save_settings(s)
                 restart(("SCANNER_MOCK",) if AUTO_DEMO else ())
                 return self._send(200, {"ok": True})
-            if u.path.startswith("/api/bot/"):                 # Bot market: screen, backtest, deploy / remove a paper bot
+            if u.path.startswith("/api/bot/"):                 # Bot market: screen, backtest, DoomBT
                 mids = [str(m) for m in (b.get("markets") or []) if isinstance(m, str)][:12]
                 try:
                     if u.path == "/api/bot/screen":
@@ -604,12 +602,6 @@ class Handler(BaseHTTPRequestHandler):
                         return self._send(200, doombt.status())
                     if u.path == "/api/bot/backtest":
                         return self._send(200, bots.backtest(str(b.get("kind")), mids, b.get("params")))
-                    if u.path == "/api/bot/deploy":
-                        if b.get("remove"):
-                            bots.remove(str(b["remove"]))
-                        else:
-                            bots.deploy(str(b.get("kind")), mids, b.get("params"), b.get("name"), b.get("equity"))
-                        return self._send(200, {"bots": bots.paper()})
                 except ValueError as e:
                     return self._send(200, {"error": str(e)})
             return self._send(404, {"error": "not found"})
@@ -709,7 +701,7 @@ def main():
         return self_check()
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     url = f"http://127.0.0.1:{PORT}"
-    print(f"\n  DoomTrader running at {url}\n  (Ctrl+C to quit)\n", flush=True)
+    print(f"\n  DoomTerminal running at {url}\n  (Ctrl+C to quit)\n", flush=True)
     if os.environ.get("NO_BROWSER") != "1":
         threading.Timer(1.0, lambda: webbrowser.open(url)).start()
     try:

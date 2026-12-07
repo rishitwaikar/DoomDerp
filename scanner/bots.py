@@ -2,7 +2,6 @@
 
   Screens        what each bot would hold or is watching today
   Backtest       the bot's rule replayed on the cached history, with the statistics that say how much to believe it
-  Paper deploy   a bot started on today's bar and followed forward with pretend money: positions, trades, equity
 
 Bots read the price caches of the other markets (data/, data/crypto/, ... or their demo copies) and never download
 anything themselves: update a market's prices in that market, and its bots step forward. Nothing here places an order.
@@ -22,7 +21,6 @@ import os
 import pickle
 import re
 import threading
-import time
 
 import numpy as np
 import pandas as pd
@@ -32,7 +30,6 @@ from . import markets, nautilus, quant, sources
 ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
 DIR = os.path.join(ROOT, "bot")
 COMMON = {"n": 30, "cost_bps": 5.0}          # symbols taken per market (the most traded); one-way cost per unit traded [17.1, 17.2]
-KILL = 1.5                                   # a paper bot stops when its drawdown passes 1.5 x the backtest's worst [10.3]
 
 
 # ---------------------------------------------------------------- prices: the other markets' caches, read-only
@@ -432,7 +429,7 @@ def backtest(kind, mids, params, count=True):
             "bench": markets.MARKETS[next(m for m in mids if m in markets.MARKETS)]["bench"][0][1]}
 
 
-def _rows(pn, w, rows, equity=None):
+def _rows(pn, w, rows):
     """Detail rows for the page: add market, name, price and today's target weight."""
     close, out = pn["close"], []
     for x in rows:
@@ -450,8 +447,6 @@ def _rows(pn, w, rows, equity=None):
                 row[k] = x[k]
         if "x" in x:
             row["weight_x"] = round(float(w[x["x"]].iloc[-1]) * 100, 2)
-        if equity and px:
-            row["value"], row["units"] = round(wt * equity), float(f"{wt * equity / px:.5g}")
         out.append(row)
     return out
 
@@ -466,121 +461,6 @@ def screen(kind, mids, params):
     rows.sort(key=lambda x: (x["signal"] in ("Flat", "No data"), -abs(x["weight"]), -abs(x["ind"] or 0)))
     return {"kind": kind, "name": KINDS[kind]["name"], "rows": rows, "asof": pn["close"].index[-1].strftime("%Y-%m-%d"), "demo": pn["demo"],
             "symbols": pn["close"].shape[1], "gross": round(float(w.iloc[-1].abs().sum()) * 100, 1), "net": round(float(w.iloc[-1].sum()) * 100, 1)}
-
-
-# ---------------------------------------------------------------- paper bots
-def _load():
-    try:
-        with open(os.path.join(DIR, "bots.json")) as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return []
-
-
-def _save(bots):
-    os.makedirs(DIR, exist_ok=True)
-    tmp = os.path.join(DIR, "bots.json.tmp")
-    with open(tmp, "w") as f:
-        json.dump(bots, f)
-    os.replace(tmp, os.path.join(DIR, "bots.json"))
-
-
-def deploy(kind, mids, params, name="", equity=100000):
-    """Start a paper bot on the latest bar. Its backtest's worst fall is kept as the kill-switch yardstick; pairs are fixed now."""
-    p = clean(kind, params)
-    mids = [m for m in mids if m in markets.MARKETS and m != "bot"]
-    pn = panel(mids, p["n"], p.get("basket"))
-    pairs = select_pairs(np.log(pn["close"].iloc[-p["form"]:]), pn["meta"], p["max_pairs"]) if kind == "pairs" else None
-    if kind == "pairs" and not pairs:
-        raise ValueError("No pair passes the tests right now, so there is nothing to deploy. Try more symbols per market, or other markets.")
-    try:
-        mdd = backtest(kind, mids, p, count=False)["stats"]["maxdd"]
-    except ValueError:
-        mdd = None
-    bots = _load()
-    bots.append({"id": f"b{int(time.time() * 1000)}", "name": str(name or KINDS[kind]["name"])[:60], "kind": kind, "markets": mids, "params": p, "pairs": pairs,
-                 "equity": max(100.0, min(1e12, float(equity or 100000))), "start": pn["close"].index[-1].strftime("%Y-%m-%d"), "bt_maxdd": mdd,
-                 "symbols": list(pn["close"].columns)})
-    _save(bots[-30:])
-    return bots[-1]
-
-
-def remove(bot_id):
-    _save([b for b in _load() if b["id"] != bot_id])
-
-
-def state(bot):
-    """What a paper bot is doing right now: replayed from its start date on the cached prices, so it needs no memory of its own."""
-    p = bot["params"]
-    pn = panel(bot["markets"], p["n"], p.get("basket"))
-    keep = [c for c in bot.get("symbols") or pn["close"].columns if c in pn["close"]]            # the symbols it started with
-    pn["close"] = pn["close"][keep]
-    w, rows = run_weights(bot["kind"], pn, p, bot.get("pairs"))
-    close = pn["close"]                              # after run_weights: a benchmark rule replaces the table with the benchmark alone
-    r, _ = simulate(close, w, p["cost_bps"])
-    live = r[r.index > pd.Timestamp(bot["start"])]
-    eq = np.cumprod(1 + live.values) if len(live) else np.array([])
-    dd = 1 - eq / np.maximum.accumulate(np.r_[1.0, eq])[1:] if len(eq) else np.array([])
-    limit = KILL * bot["bt_maxdd"] / 100 if bot.get("bt_maxdd") else None
-    hit = np.nonzero(dd > limit)[0] if limit else []
-    halted = None
-    if len(hit):                                     # kill switch [10.3]: flat from the bar after the limit was passed
-        halted = live.index[hit[0]].strftime("%Y-%m-%d")
-        live = live.where(live.index <= live.index[hit[0]], 0.0)
-        eq = np.cumprod(1 + live.values)
-        w = w.where(w.index < pd.Timestamp(halted), 0.0)
-    equity = bot["equity"] * (float(eq[-1]) if len(eq) else 1.0)
-    detail = [x for x in _rows(pn, w, rows, equity)]
-    held = [x for x in detail if abs(x["weight"]) > 1e-9 or abs(x.get("weight_x") or 0) > 1e-9]
-    sign = np.sign(w)
-    for x in held:                                   # since when the position has had its present direction
-        s = sign[x["sym"]].values
-        i = len(s) - 1
-        while i > 0 and s[i - 1] == s[-1]:
-            i -= 1
-        x["since"] = max(close.index[i].strftime("%Y-%m-%d"), bot["start"])          # a position the rule already wanted at deployment starts with the bot
-    watching = [x for x in detail if x["signal"].startswith("Watch")]
-    trades = []
-    chg = sign.diff().fillna(0.0)
-    for d in chg.index[chg.index > pd.Timestamp(bot["start"])]:
-        for c in chg.columns[chg.loc[d] != 0]:
-            now, was = sign.at[d, c], sign.at[d, c] - chg.at[d, c]
-            trades.append({"date": d.strftime("%Y-%m-%d"), "sym": c, "action": ("Buy" if now > 0 else "Short" if now < 0 else "Close long" if was > 0 else "Cover short"),
-                           "price": float(close.at[d, c]) if close.at[d, c] == close.at[d, c] else None})
-    wl = w.iloc[-1]
-    act = wl[wl != 0]
-    risk = None
-    if len(act):                                     # risk of today's book [4.3] and a one-day 95% loss limit from it [12.1]
-        cov = close[act.index].pct_change().iloc[-60:].cov().fillna(0.0).values
-        daily = quant.portfolio_vol(act.values, cov)
-        risk = {"vol": round(daily * math.sqrt(pn["year"]) * 100, 1), "var95": round(quant.var_normal(daily) * equity)}
-    doing = [f"{'HALTED' if halted else 'Running'} since {bot['start']}: {len(live)} bar{'s' if len(live) != 1 else ''} of prices so far, last bar {close.index[-1]:%Y-%m-%d}."]
-    if halted:
-        doing.append(f"Kill switch on {halted}: the fall from its high passed {KILL:g}x the backtest's worst ({bot['bt_maxdd']}%). It is flat and will stay flat.")
-    elif not len(live):
-        doing.append("Deployed on the latest bar. It takes its first positions at this bar's close and starts earning on the next bar: update prices in that market to step it forward.")
-    for x in held[:40]:
-        doing.append(f"{x['signal']} {x['label']} since {x['since']}, {abs(x['weight']):.1f}% of equity. {x['why']}.")
-    for x in watching[:10]:
-        doing.append(f"Watching {x['label']} ({x['signal'].lower()}): {x['why']}.")
-    if not held and not halted:
-        doing.append("Holding nothing: no symbol meets the entry rule today.")
-    return {"id": bot["id"], "name": bot["name"], "kind": bot["kind"], "kind_name": KINDS[bot["kind"]]["name"], "markets": [markets.MARKETS[m]["name"] for m in bot["markets"]],
-            "start": bot["start"], "asof": close.index[-1].strftime("%Y-%m-%d"), "equity0": bot["equity"], "equity": round(equity), "pl": round(equity - bot["equity"]),
-            "ret": round((equity / bot["equity"] - 1) * 100, 2), "dd": round(float(dd[-1]) * 100, 2) if len(dd) else 0.0, "limit": round(limit * 100, 1) if limit else None,
-            "halted": halted, "bars": len(live), "gross": round(float(wl.abs().sum()) * 100, 1), "net": round(float(wl.sum()) * 100, 1), "risk": risk,
-            "positions": held, "watching": watching[:20], "trades": trades[-200:][::-1], "doing": doing, "demo": pn["demo"],
-            "curve": {"d": [x.strftime("%Y-%m-%d") for x in live.index], "eq": [round(float(x) * bot["equity"]) for x in eq]}}
-
-
-def paper():
-    out = []
-    for b in _load():
-        try:
-            out.append(state(b))
-        except ValueError as e:
-            out.append({"id": b["id"], "name": b["name"], "kind_name": KINDS.get(b["kind"], {}).get("name", b["kind"]), "error": str(e), "doing": [str(e)], "positions": [], "trades": []})
-    return out
 
 
 # ---------------------------------------------------------------- a longer history for backtests (optional)
@@ -677,7 +557,7 @@ def info():
             prices, demo = load_market(mid)
             mk.append({"id": mid, "name": m["name"], "have": bool(prices), "demo": demo, "symbols": len(prices or {})})
     return {"handoff": hand, "nautilus": nautilus.status(),
-            "markets": mk, "labels": PARAM_LABELS, "common": COMMON, "kill": KILL, "history": dict(HIST, have=sorted(m["id"] for m in mk if _long(m["id"]))),
+            "markets": mk, "labels": PARAM_LABELS, "common": COMMON, "history": dict(HIST, have=sorted(m["id"] for m in mk if _long(m["id"]))),
             "kinds": [{"id": k, "name": v["name"], "desc": v["desc"], "params": v["params"], "notes": v["notes"]} for k, v in KINDS.items()]}
 
 
@@ -708,7 +588,7 @@ if __name__ == "__main__":             # python -m scanner.bots : offline self-c
         st["cost_drag"] = 0.1
         sc = scorecard(st, ["us"])
         assert len(sc) == 9 and not sc[0]["pass"] and not sc[6]["pass"] and scorecard(dict(st, trials=1, fake=5), [])[0]["pass"]          # demo data and 20 tries both fail
-        assert st["fake"] == 64 and st["maxdd"] >= 0 and "beta" in st and len(_rows(pn, w, rows, 1e5)) == len(rows), kind
+        assert st["fake"] == 64 and st["maxdd"] >= 0 and "beta" in st and len(_rows(pn, w, rows)) == len(rows), kind
     pn = dict(base)
     wn, _ = weights_near_high(close, clean("near_high", {"top": 2}), 252.0)
     assert wn["UP"].iloc[-1] == 0.5 and wn["DOWN"].iloc[-1] == 0 and set(np.round(wn.sum(axis=1).unique(), 9)) <= {0.0, 1.0}          # long only, fully invested or in cash

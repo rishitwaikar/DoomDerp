@@ -1,12 +1,12 @@
-"""Television: put DoomTrader's views on the agent-facing display by Telepath (github.com/telepath-computer/television, MIT).
+"""Television: put DoomTerminal's views on the agent-facing display by Telepath (github.com/telepath-computer/television, MIT).
 
 Television is a separate program: a small server plus a viewer, driven by its `tv` command. This module only calls that command,
-the way Television's own guide tells agents to: it keeps one channel called DoomTrader and registers artifacts on it, either a
+the way Television's own guide tells agents to: it keeps one channel called DoomTerminal and registers artifacts on it, either a
 snapshot written as a self-contained HTML file or the live app by its local address.
 
-Everything stays inside the DoomTrader folder: run.py installs the npm package into node_modules/ here (not system-wide), and
+Everything stays inside the DoomTerminal folder: run.py installs the npm package into node_modules/ here (not system-wide), and
 Television's own home (its channels, token and our snapshots) is data/television/. Its server runs only while you want it to:
-started from Settings or together with the app, as a child process that stops when DoomTrader quits. Nothing is installed as a
+started from Settings or together with the app, as a child process that stops when DoomTerminal quits. Nothing is installed as a
 background service, and nothing is sent anywhere but that server on this computer.
 """
 import html
@@ -19,10 +19,10 @@ import subprocess
 import threading
 import time
 
-CHANNEL = "DoomTrader"
+CHANNEL = "DoomTerminal"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HOME = os.path.join(ROOT, "data", "television")       # Television's home: token, channels, artifacts. Inside data/, so never committed
-PID = os.path.join(HOME, "doomtrader-server.pid")      # the server this app started, so a restarted app can still stop it
+PID = os.path.join(HOME, "doomterminal-server.pid")      # the server this app started, so a restarted app can still stop it
 _PUT = threading.Lock()                              # one registration at a time: two at once would both miss the other and add a copy
 _START, _SEEN = threading.Lock(), [0.0, None]        # one start at a time; the last status, kept for two seconds (each look runs a Node program)
 
@@ -90,7 +90,7 @@ def serve(wait=15):
         if not exe():
             raise RuntimeError("The tv command is not installed.")
         os.makedirs(HOME, exist_ok=True)
-        with open(os.path.join(HOME, "doomtrader-server.log"), "ab") as log:
+        with open(os.path.join(HOME, "doomterminal-server.log"), "ab") as log:
             p = subprocess.Popen([exe(), "--home", HOME, "serve"], stdout=log, stderr=log, stdin=subprocess.DEVNULL, start_new_session=True)
         with open(PID, "w") as f:
             f.write(str(p.pid))
@@ -98,7 +98,7 @@ def serve(wait=15):
             time.sleep(0.5)
             _SEEN[1] = None
             if p.poll() is not None:
-                raise RuntimeError("Television's server stopped at once: see data/television/doomtrader-server.log (is another Television already using its port?)")
+                raise RuntimeError("Television's server stopped at once: see data/television/doomterminal-server.log (is another Television already using its port?)")
             if status()["healthy"]:
                 return True
         return False
@@ -130,19 +130,19 @@ def link():
 
 
 def channel():
-    """The id of the DoomTrader channel, created in the background the first time."""
+    """The id of the DoomTerminal channel, created in the background the first time."""
     find = lambda: next((c["id"] for c in _list(_tv("list-channels"), "channels") if c.get("name") == CHANNEL), None)
     cid = find()
     if cid is None:
         _tv("create-channel", f"--name={CHANNEL}", "--no-focus")
         cid = find()
     if cid is None:
-        raise RuntimeError("Television did not create the DoomTrader channel.")
+        raise RuntimeError("Television did not create the DoomTerminal channel.")
     return cid
 
 
 def put(title, path=None, url=None, width=None):
-    """Show one artifact on the DoomTrader channel and take the viewer to it. Sending the same title again reuses the artifact
+    """Show one artifact on the DoomTerminal channel and take the viewer to it. Sending the same title again reuses the artifact
     (a snapshot file is simply rewritten in place), so the channel does not fill with copies."""
     title = "".join(ch for ch in str(title) if ch >= " ")[:120] or "Untitled"      # no control characters: a command line cannot carry them
     with _PUT:
@@ -164,7 +164,7 @@ def _put(title, path, url, width):
 
 
 def clear():
-    """Take every artifact off the DoomTrader channel. Television only forgets them: the files stay in data/television/artifacts/."""
+    """Take every artifact off the DoomTerminal channel. Television only forgets them: the files stay in data/television/artifacts/."""
     cid = channel()
     arts = _list(_tv("list-artifacts", f"--channel={cid}"), "artifacts")
     for a in arts:
@@ -185,26 +185,26 @@ def screen_html(rows, market, source, demo=False):
         f"<td class=n>{num(r.get('price'))}</td><td{cls(r.get('chg')) or ' class=n'}>{num(r.get('chg'), True)}</td>"
         + "".join(f"<td{cls(r.get(k)) if k != 'from_high' else ''}>{num(r.get(k), k != 'from_high')}</td>" for k, _ in COLS) + "</tr>"
         for i, r in enumerate(rows, 1))
-    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><title>DoomTrader: {e(market)} screen</title><style>
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><title>DoomTerminal: {e(market)} screen</title><style>
 body{{margin:0;padding:22px;background:#0a0a0a;color:#e8e8e8;font:14px/1.45 -apple-system,Segoe UI,Helvetica,Arial,sans-serif}}h1{{font-size:20px;margin:0 0 2px}}
 p{{color:#8b8b8b;margin:0 0 14px}}body{{overflow-x:auto}}table{{border-collapse:collapse;width:100%}}th,td{{padding:6px 10px;border-bottom:1px solid #222;text-align:right;white-space:nowrap}}
 th{{color:#8b8b8b;font-weight:500;font-size:12px}}td:nth-child(2),td:nth-child(3),th:nth-child(2),th:nth-child(3){{text-align:left}}td span{{color:#8b8b8b}}
 .up{{color:#4caf50}}.dn{{color:#e91e63}}.demo{{color:#e91e63;font-weight:600}}</style></head><body>
-<h1>DoomTrader · {e(market)} screen</h1><p>{'<span class="demo">Demo data: made-up companies and prices.</span> ' if demo else ''}{len(rows)} rows as shown in DoomTrader's Screens tab · prices: {e(source)} · written {time.strftime('%Y-%m-%d %H:%M')} · a snapshot, not live</p>
+<h1>DoomTerminal · {e(market)} screen</h1><p>{'<span class="demo">Demo data: made-up companies and prices.</span> ' if demo else ''}{len(rows)} rows as shown in DoomTerminal's Screens tab · prices: {e(source)} · written {time.strftime('%Y-%m-%d %H:%M')} · a snapshot, not live</p>
 <table><thead><tr><th>#</th><th>Symbol</th><th>Group</th><th>Price</th><th>Today %</th>{''.join(f'<th>{e(h)}</th>' for _, h in COLS)}</tr></thead><tbody>{body}</tbody></table></body></html>"""
 
 
 def send_screen(rows, market_id, market, source, demo=False):
     d = os.path.join(HOME, "artifacts")              # where Television's own guide puts HTML artifacts
     os.makedirs(d, exist_ok=True)
-    path = os.path.join(d, f"doomtrader-{re.sub(r'[^a-z0-9]', '', market_id)}-screen.html")
+    path = os.path.join(d, f"doomterminal-{re.sub(r'[^a-z0-9]', '', market_id)}-screen.html")
     with open(path, "w", encoding="utf-8") as f:
         f.write(screen_html(rows, market, source, demo))
-    return dict(put(f"DoomTrader · {market} screen", path=os.path.abspath(path), width=1280), path=path)      # wide enough for all ten columns
+    return dict(put(f"DoomTerminal · {market} screen", path=os.path.abspath(path), width=1280), path=path)      # wide enough for all ten columns
 
 
 def send_note(title, text):
-    """A chat answer as a Markdown document on the DoomTrader channel (one file per answer, so earlier ones stay)."""
+    """A chat answer as a Markdown document on the DoomTerminal channel (one file per answer, so earlier ones stay)."""
     d = os.path.join(HOME, "artifacts")
     os.makedirs(d, exist_ok=True)
     slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:40] or "answer"
@@ -357,12 +357,12 @@ def market_card(rows, market):
 def answer_html(title, text, cards=(), source="", demo=False):
     e = html.escape
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{e(title)}</title><style>{PAGE_CSS}</style></head><body><h1>{e(title)}</h1>'
-            f'<p class="muted">{"<span class=demo>Demo data: the charts below are made-up companies and prices.</span> " if demo else ""}DoomTrader · {time.strftime("%Y-%m-%d %H:%M")}'
+            f'<p class="muted">{"<span class=demo>Demo data: the charts below are made-up companies and prices.</span> " if demo else ""}DoomTerminal · {time.strftime("%Y-%m-%d %H:%M")}'
             f'{" · charts and figures from the scanner (" + e(source) + ")" if cards else ""}</p>{"".join(cards)}{md_html(text)}</body></html>')
 
 
 def send_answer(title, text, cards=(), source="", demo=False):
-    """A chat answer as a page on the DoomTrader channel: the scanner's charts first, then the text. One file per answer."""
+    """A chat answer as a page on the DoomTerminal channel: the scanner's charts first, then the text. One file per answer."""
     d = os.path.join(HOME, "artifacts")
     os.makedirs(d, exist_ok=True)
     slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:40] or "answer"
@@ -423,7 +423,7 @@ json.dump(s, open(p, "w"))
 ''')
         os.chmod(fake, os.stat(fake).st_mode | stat.S_IEXEC)
         keep, os.environ["PATH"] = os.environ["PATH"], tmp + os.pathsep + os.environ["PATH"]
-        HOME, PID = os.path.join(tmp, "television"), os.path.join(tmp, "television", "doomtrader-server.pid")
+        HOME, PID = os.path.join(tmp, "television"), os.path.join(tmp, "television", "doomterminal-server.pid")
         exe = lambda: fake                           # never the real one: this check must not touch a Television you use
         try:
             assert status()["healthy"] is False and not stop()

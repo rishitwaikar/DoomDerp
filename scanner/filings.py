@@ -2,7 +2,7 @@
 
 edgartools (MIT, by Dwight Gunning, github.com/dgunning/edgartools) downloads from the SEC's EDGAR system on this computer, for the
 person running the app, under the name and e-mail they type in Settings > Data source (the SEC asks every automated reader to
-identify itself). DoomTrader ships no SEC data and none of edgartools' code; run.py installs it from requirements-edgar.txt.
+identify itself). DoomTerminal ships no SEC data and none of edgartools' code; run.py installs it from requirements-edgar.txt.
 
 Used on the US market by the Search tab (8 to 12 quarters and 5 years instead of Yahoo's 5 quarters and 4 years) and by the
 Value tab (P/E, price/book, margin and free-cash-flow yield worked out from the filings), and by the Insiders tab when OpenBB

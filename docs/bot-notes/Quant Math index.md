@@ -25,7 +25,7 @@ The maths behind the bots in this market, one note per formula, in seventeen gro
 
 The bots: [[Bot · Z-score mean reversion]] · [[Bot · Pairs trading]] · [[Bot · Moving-average crossover]] · [[Bot · Time-series momentum]] · [[Bot · Cross-sectional momentum]]
 
-The tabs: [[The Backtest tab]] · [[The Paper deploy tab]]
+The tabs: [[The Backtest tab]]
 
 More: [[Further reading]] · [[Going further]]
 

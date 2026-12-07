@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>DoomTrader</title>
+<title>DoomTerminal</title>
 <link rel="icon" id="fav" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23f39f41'/%3E%3Cpath d='M6 22l7-7 5 4 8-10' stroke='black' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/static/style.css">
 <link rel="stylesheet" href="/static/options.css">
 <script>
-/* Settings > Theme, remembered by this browser: "evil" (EvilCharts, the default) or "doomtrader". Exactly one theme stylesheet is loaded. */
-(function () { var t = "evil"; try { if (localStorage.getItem("dd_theme") === "doomtrader") t = "doomtrader"; } catch (e) {}
+/* Settings > Theme, remembered by this browser: "evil" (EvilCharts, the default) or "doomterminal". Exactly one theme stylesheet is loaded. */
+(function () { var t = "evil"; try { if (localStorage.getItem("dd_theme") === "doomterminal") t = "doomterminal"; } catch (e) {}
   document.documentElement.dataset.theme = t;
   if (t === "evil") { var f = document.getElementById("fav"); f.href = f.href.replace("%23f39f41", "%234caf50"); }
-  document.write('<link rel="stylesheet" href="/static/' + (t === "evil" ? "evilcharts" : "doomtrader") + '.css">'); })();
+  document.write('<link rel="stylesheet" href="/static/' + (t === "evil" ? "evilcharts" : "doomterminal") + '.css">'); })();
 </script>
 <script>
 /* Show any script error on the page instead of a silent blank screen. */
@@ -35,7 +35,7 @@ window.addEventListener("error", function (e) {
   <div class="brand">
     <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><rect width="32" height="32" fill="var(--accent)"/><path d="M6 22l7-7 5 4 8-10" stroke="#000" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
     <div>
-      <h1>DoomTrader <select id="marketSel" aria-label="Market" title="Markets: each one has its own data, notes and portfolio. Add your own in scanner/markets.py" style="margin-left:10px;font-size:13px;vertical-align:middle"></select></h1>
+      <h1>DoomTerminal <select id="marketSel" aria-label="Market" title="Markets: each one has its own data, notes and portfolio. Add your own in scanner/markets.py" style="margin-left:10px;font-size:13px;vertical-align:middle"></select></h1>
       <div class="sub" id="genInfo">No scan yet</div>
     </div>
   </div>
@@ -63,7 +63,6 @@ window.addEventListener("error", function (e) {
   <button role="tab" data-tab="bscreens">Screens</button>
   <button role="tab" data-tab="bbacktest">Backtest</button>
   <button role="tab" data-tab="bdoombt" title="DoomBT: optimise a rule, then test whether the result is a real pattern or fitted noise">DoomBT</button>
-  <button role="tab" data-tab="bdeploy" title="Bots running on pretend money, and what each one is doing right now">Paper deploy</button>
   <button role="tab" data-tab="bnautilus" title="NautilusTrader: an event-driven backtest and live-trading engine">NautilusTrader</button>
   <button role="tab" data-tab="calendar">Calendar</button>
   <button role="tab" data-tab="insiders">Insiders</button>
@@ -128,11 +127,10 @@ window.addEventListener("error", function (e) {
     </div>
   </section>
 
-  <!-- ================= BOT market: Screens, Backtest, Paper deploy (static/bot.js, scanner/bots.py) ================= -->
+  <!-- ================= BOT market: Screens, Backtest, DoomBT (static/bot.js, scanner/bots.py) ================= -->
   <section id="tab-bscreens" class="tab"><div class="card" id="botCfg"></div><div id="bsOut"></div></section>
   <section id="tab-bbacktest" class="tab"><div id="bbOut"></div></section>
   <section id="tab-bdoombt" class="tab"><div id="bxOut"></div></section>
-  <section id="tab-bdeploy" class="tab"><div id="bdOut"></div></section>
   <section id="tab-bnautilus" class="tab"><div id="bnOut"></div></section>
 
   <!-- ================= TELEVISION (static/tv.js, scanner/television.py) ================= -->
@@ -145,9 +143,9 @@ window.addEventListener("error", function (e) {
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <input type="text" id="tvQ" placeholder="Ask the assistant; the answer goes on Television…" autocomplete="off" style="flex:1;min-width:260px">
           <label class="chk"><input type="checkbox" id="tvNotes" checked> Notes</label><label class="chk"><input type="checkbox" id="tvScan"> Scanner</label><label class="chk"><input type="checkbox" id="tvWeb"> Internet</label>
-          <label class="chk" title="Save each answer as a page on the DoomTrader channel, with charts from the scanner for the symbols you name"><input type="checkbox" id="tvPut" checked> Put on Television</label>
+          <label class="chk" title="Save each answer as a page on the DoomTerminal channel, with charts from the scanner for the symbols you name"><input type="checkbox" id="tvPut" checked> Put on Television</label>
           <button class="btn primary" id="tvAsk">Ask</button></div>
-        <p class="hint" style="max-width:none"><a id="tvOpen" href="#" target="_blank" rel="noopener">Open Television in its own tab</a> if the frame above stays empty (some browsers and privacy tools block one local page inside another). This is DoomTrader's own assistant (the AI provider and key from Settings), with the same three switches as the Notes chat. It can read your notes and the scan; it cannot click inside Television. An agent of your own (Claude Code, Codex and others) can drive Television directly once its skill is installed: <code>node_modules/.bin/tv skills install &lt;your agent's skills folder&gt;</code>.</p>
+        <p class="hint" style="max-width:none"><a id="tvOpen" href="#" target="_blank" rel="noopener">Open Television in its own tab</a> if the frame above stays empty (some browsers and privacy tools block one local page inside another). This is DoomTerminal's own assistant (the AI provider and key from Settings), with the same three switches as the Notes chat. It can read your notes and the scan; it cannot click inside Television. An agent of your own (Claude Code, Codex and others) can drive Television directly once its skill is installed: <code>node_modules/.bin/tv skills install &lt;your agent's skills folder&gt;</code>.</p>
       </div>
     </div>
   </section>
@@ -305,7 +303,7 @@ window.addEventListener("error", function (e) {
       </div>
       <div class="card">
         <h3>Theme</h3>
-        <div class="form"><label>Colours<select id="s_theme"><option value="evil">EvilCharts (black, green and red)</option><option value="doomtrader">Doomtrader (amber on black, square)</option></select></label></div>
+        <div class="form"><label>Colours<select id="s_theme"><option value="evil">EvilCharts (black, green and red)</option><option value="doomterminal">Doomterminal (amber on black, square)</option></select></label></div>
         <p class="hint">Remembered by this browser. Make your own: docs/SETUP.md, "A different theme".</p>
       </div>
       <div class="card">
@@ -322,10 +320,10 @@ window.addEventListener("error", function (e) {
       </div>
       <div class="card"><h3>Television <span class="muted" id="tvState"></span></h3>
         <div class="form"><button class="btn primary" id="btnTvPower">Start Television</button>
-          <label class="chk"><input type="checkbox" id="tvAuto"> Start it together with DoomTrader</label></div>
+          <label class="chk"><input type="checkbox" id="tvAuto"> Start it together with DoomTerminal</label></div>
         <div class="form" id="tvLinkRow" hidden><label style="flex:1" title="Paste this into the Television app's connect screen, or open it in a browser. It contains the access token: do not share it.">Connect link<input type="text" id="tvLink" readonly style="width:100%"></label><button class="btn sm" id="btnTvCopy">Copy</button></div>
-        <button class="btn" id="btnTvLive">Put DoomTrader on Television (live)</button> <button class="btn" id="btnTvScreen">Send the current screen (snapshot)</button> <button class="btn ghost" id="btnTvClear" title="Takes every artifact off the DoomTrader channel. The files stay in data/television/artifacts/.">Clear the DoomTrader channel</button> <span id="tvMsg" class="muted"></span>
-        <p class="hint">Optional. <a href="https://github.com/telepath-computer/television" target="_blank" rel="noopener">Television</a> by Telepath (open source, MIT) is a display that your own AI agent can put documents, tables and pages on. With it installed, DoomTrader keeps a channel called <b>DoomTrader</b> there. <b>Live</b> shows this app by its local address: that needs Television's Mac app, because its browser version cannot show other web pages. <b>Snapshot</b> writes the rows now shown in Screens to an HTML file in <code>data/</code> and registers it, so your agent can read it, annotate it or build on it; it works in both. <code>python3 run.py</code> installs Television's server into this folder's <code>node_modules/</code> when Node.js 22.12 or newer is on this computer; nothing is installed system-wide or as a background service. The server runs only while you start it here (or tick the box), stops when DoomTrader quits, and keeps its channels and token in <code>data/television/</code>. To watch it, paste the connect link into Television's Mac app or open it in a browser. Television sends anonymous usage statistics to its makers by default; <code>node_modules/.bin/tv --home data/television telemetry disable</code> turns that off.</p>
+        <button class="btn" id="btnTvLive">Put DoomTerminal on Television (live)</button> <button class="btn" id="btnTvScreen">Send the current screen (snapshot)</button> <button class="btn ghost" id="btnTvClear" title="Takes every artifact off the DoomTerminal channel. The files stay in data/television/artifacts/.">Clear the DoomTerminal channel</button> <span id="tvMsg" class="muted"></span>
+        <p class="hint">Optional. <a href="https://github.com/telepath-computer/television" target="_blank" rel="noopener">Television</a> by Telepath (open source, MIT) is a display that your own AI agent can put documents, tables and pages on. With it installed, DoomTerminal keeps a channel called <b>DoomTerminal</b> there. <b>Live</b> shows this app by its local address: that needs Television's Mac app, because its browser version cannot show other web pages. <b>Snapshot</b> writes the rows now shown in Screens to an HTML file in <code>data/</code> and registers it, so your agent can read it, annotate it or build on it; it works in both. <code>python3 run.py</code> installs Television's server into this folder's <code>node_modules/</code> when Node.js 22.12 or newer is on this computer; nothing is installed system-wide or as a background service. The server runs only while you start it here (or tick the box), stops when DoomTerminal quits, and keeps its channels and token in <code>data/television/</code>. To watch it, paste the connect link into Television's Mac app or open it in a browser. Television sends anonymous usage statistics to its makers by default; <code>node_modules/.bin/tv --home data/television telemetry disable</code> turns that off.</p>
       </div>
       <div class="card">
         <h3>Yahoo request speed</h3>
