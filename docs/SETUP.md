@@ -623,7 +623,7 @@ trading strategies with DoomBot." An agent with write access there could also ed
 honest agent from fooling itself, not against one that sets out to cheat.
 
 **Live trader.** `scanner/live.py` holds everything that needs no exchange: `sheet()` (the order sheet), `check()`
-(the guard rails; add your own there), `propose()` / `decide()` (a batch waits for approval, and approval checks again),
+(the guard rails; add your own there; `sheet()` also caps every position at `trade_pct`, 1 to 5% of the money, whatever the rule asks for), `propose()` / `decide()` (a batch waits for approval, and approval checks again),
 `halt()`, `flatten()` and the paper book. Its files are in `data/live/` (git-ignored): `config.json`, `state.json`,
 `batches/`, `log.jsonl`. `scanner/livenode.py` is the only code that can send an order: a NautilusTrader `TradingNode`
 with the Hyperliquid adapter, started from the tab as its own process. Every few seconds it looks for a batch with the

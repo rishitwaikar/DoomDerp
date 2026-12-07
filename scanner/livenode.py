@@ -29,7 +29,7 @@ def vet(order, mid, max_order, flatten=False):
     if abs(mid / order["price"] - 1) > SLIP:
         return f"the price moved {100 * (mid / order['price'] - 1):+.1f}% since approval (limit {SLIP:.0%})"
     if not flatten and order["units"] * mid > max_order * (1 + SLIP):
-        return f"${order['units'] * mid:,.0f} is above the limit of ${max_order:,.0f} an order"
+        return f"${order['units'] * mid:,.0f} is above the limit of ${max_order:,.0f} a trade"
     return None
 
 
@@ -81,7 +81,7 @@ def main(mode):
                 flat, limit = b["why"].startswith("Flatten"), live.config()["max_order"]
                 for k, (o, iid, t) in enumerate(zip(b["orders"], ids, ticks)):
                     inst = self.cache.instrument(iid)
-                    why = "not listed on Hyperliquid" if inst is None else vet(o, None if t is None else (float(t.bid_price) + float(t.ask_price)) / 2, limit, flat)
+                    why = "not listed on Hyperliquid" if inst is None else vet(o, None if t is None else (float(t.bid_price) + float(t.ask_price)) / 2, limit, flat or o.get("reduce"))
                     qty = None if why else inst.make_qty(o["units"])
                     if not why and float(qty) <= 0:
                         why = "smaller than the smallest order Hyperliquid takes"

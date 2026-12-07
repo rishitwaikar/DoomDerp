@@ -140,7 +140,7 @@ cannot fit the test data.
 
 **Live trader.** The third tab turns a strategy into orders you approve. It shows the order sheet (where the strategy
 wants each position, where it is, and the order between), checks every batch against your guard rails (money to trade
-with, largest order, most orders a day, a daily loss stop, a limit on how old the prices may be), and then waits: a batch
+with, 1 to 5% of it at most in any one trade, most orders a day, a daily loss stop, a limit on how old the prices may be), and then waits: a batch
 does nothing until you press Approve, and expires after 15 minutes. There is a halt and a flatten-everything button, and
 every action is logged.
 

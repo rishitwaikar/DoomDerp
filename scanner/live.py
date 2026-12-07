@@ -25,8 +25,8 @@ from . import bots, markets
 DIR = os.path.join(bots.ROOT, "live")
 MODES = ("paper", "testnet", "mainnet")
 DEFAULTS = {"mode": "paper", "kind": "tsmom", "markets": ["crypto"], "params": {}, "source": "",       # source: the agent's recipe this came from, if any
-            "capital": 1000.0, "max_order": 250.0, "max_gross": 1.0, "max_orders_day": 20, "daily_loss_pct": 3.0, "stale_days": 3, "band": 0.2}
-LIMITS = {"capital": (10, 1e7), "max_order": (1, 1e6), "max_gross": (0.05, 1.0), "max_orders_day": (1, 500), "daily_loss_pct": (0.1, 50), "stale_days": (1, 30), "band": (0.0, 0.9)}
+            "capital": 1000.0, "trade_pct": 2.0, "max_gross": 1.0, "max_orders_day": 20, "daily_loss_pct": 3.0, "stale_days": 3, "band": 0.2}
+LIMITS = {"capital": (10, 1e7), "trade_pct": (1, 5), "max_gross": (0.05, 1.0), "max_orders_day": (1, 500), "daily_loss_pct": (0.1, 50), "stale_days": (1, 30), "band": (0.0, 0.9)}
 EXPIRES, BEAT = 15 * 60, 45                         # a batch waits 15 minutes for approval; a live node silent for 45 seconds counts as gone
 _ID = re.compile(r"[a-z0-9]{6,20}")
 
@@ -77,6 +77,8 @@ def config(new=None):
         _write(_path("config.json"), c)
         log("settings saved", mode=c["mode"], kind=c["kind"], capital=c["capital"])
     c["max_orders_day"], c["stale_days"] = int(c["max_orders_day"]), int(c["stale_days"])
+    c["trade_pct"] = min(5.0, max(1.0, float(c["trade_pct"])))          # also when the file was edited by hand
+    c["max_order"] = c["capital"] * c["trade_pct"] / 100               # the most one trade may hold, in dollars
     return c
 
 
@@ -126,6 +128,8 @@ def sheet(c=None, s=None):
     gross = float(target.abs().sum())
     if gross > c["max_gross"] * base > 0:
         target = target * (c["max_gross"] * base / gross)
+    cap = base * c["trade_pct"] / 100
+    target = target.clip(-cap, cap)                  # no single trade holds more than its share of the money, whatever the rule asks for
     rows = []
     for sym in sorted(set(target[target != 0].index) | set(pos)):
         px, have = prices.get(sym), float(pos.get(sym, 0.0))
@@ -134,7 +138,8 @@ def sheet(c=None, s=None):
         trade = bool(px) and gap != 0 and (want == 0 or want * have < 0 or abs(gap) >= c["band"] * max(abs(want), abs(have)))
         ok = not live or coin(sym) is not None
         rows.append({"sym": sym, "coin": coin(sym), "price": px, "have": have, "want": want, "units": gap if trade and ok else 0.0, "usd": abs(gap) * px if trade and ok and px else 0.0,
-                     "side": ("BUY" if gap > 0 else "SELL") if trade and ok else "", "note": "" if ok else "not a Hyperliquid perpetual: skipped"})
+                     "side": ("BUY" if gap > 0 else "SELL") if trade and ok else "", "reduce": abs(want) < abs(have) and want * have >= 0,
+                     "note": "" if ok else "not a Hyperliquid perpetual: skipped"})
     age = (time.time() - asof.timestamp()) / 86400
     if age > c["stale_days"]:
         problems.append(f"The prices are {age:.0f} days old (latest bar {asof:%Y-%m-%d}): update them in their market first. The limit is {c['stale_days']} days.")
@@ -155,9 +160,9 @@ def check(c, s, orders, equity, flatten=False):
         return out
     if s["halted"]:
         out.append("Trading is halted. Release the halt first.")
-    big = [o for o in orders if o["usd"] > c["max_order"]]
+    big = [o for o in orders if o["usd"] > c["max_order"] * 1.001 and not o.get("reduce")]          # an order that only shrinks a position is always allowed
     if big:
-        out.append(f"{len(big)} order{'s are' if len(big) > 1 else ' is'} above the limit of ${c['max_order']:,.0f} an order (largest ${max(o['usd'] for o in big):,.0f}). Raise the limit or lower the capital.")
+        out.append(f"{len(big)} order{'s are' if len(big) > 1 else ' is'} above the limit of {c['trade_pct']:g}% of the money a trade (${c['max_order']:,.0f}; largest ${max(o['usd'] for o in big):,.0f}).")
     today = s["orders_today"] if s["day"] == time.strftime("%Y-%m-%d") else 0
     if today + len(orders) > c["max_orders_day"]:
         out.append(f"That would make {today + len(orders)} orders today; the limit is {c['max_orders_day']}.")
@@ -184,7 +189,7 @@ def batches():
 
 def _new_batch(c, orders, status, why):
     b = {"id": f"{int(time.time() * 1000):x}", "at": int(time.time()), "expires": int(time.time()) + EXPIRES, "status": status, "mode": c["mode"], "why": why,
-         "orders": [{"sym": o["sym"], "coin": o["coin"], "side": o["side"], "units": abs(o["units"]), "price": o["price"], "usd": round(o["usd"], 2)} for o in orders]}
+         "orders": [{"sym": o["sym"], "coin": o["coin"], "side": o["side"], "units": abs(o["units"]), "price": o["price"], "usd": round(o["usd"], 2), "reduce": bool(o.get("reduce"))} for o in orders]}
     _write(_path("batches", b["id"] + ".json"), b)
     log("batch " + status, id=b["id"], mode=c["mode"], orders=len(orders), usd=round(sum(o["usd"] for o in orders), 2), why=why)
     return b
@@ -267,7 +272,7 @@ def flatten():
     """Close every position: a batch that the press of the button itself approves. It ignores the size and count limits (getting out must always work)."""
     c, s = config(), state()
     sh = sheet(c, s)
-    orders = [dict(r, side="SELL" if r["have"] > 0 else "BUY", units=-r["have"], usd=abs(r["have"]) * (r["price"] or 0)) for r in sh["rows"] if r["have"] and r["price"] and (c["mode"] == "paper" or r["coin"])]
+    orders = [dict(r, side="SELL" if r["have"] > 0 else "BUY", units=-r["have"], usd=abs(r["have"]) * (r["price"] or 0), reduce=True) for r in sh["rows"] if r["have"] and r["price"] and (c["mode"] == "paper" or r["coin"])]
     if not orders:
         raise ValueError("There are no positions to close.")
     for b in batches():
@@ -349,12 +354,11 @@ if __name__ == "__main__":             # python -m scanner.live : offline self-c
     bots.panel = lambda mids, n, basket=None: dict(panel)
     with tempfile.TemporaryDirectory() as tmp:
         DIR = tmp
-        c = config({"capital": 10000, "max_order": 20000, "kind": "tsmom", "markets": ["crypto", "bot", 5], "params": {"lookback": 20}, "max_gross": 9, "band": "x", "mode": "nope"})
-        assert c["capital"] == 10000 and c["max_gross"] == 1.0 and c["band"] == 0.2 and c["mode"] == "paper" and c["markets"] == ["crypto"]
+        c = config({"capital": 10000, "trade_pct": 99, "max_order": 1e9, "kind": "tsmom", "markets": ["crypto", "bot", 5], "params": {"lookback": 20}, "max_gross": 9, "band": "x", "mode": "nope"})
+        assert c["capital"] == 10000 and c["trade_pct"] == 5 and c["max_order"] == 500 and config({"trade_pct": 0})["trade_pct"] == 1 and config({"trade_pct": 5})["max_order"] == 500 and c["max_gross"] == 1.0 and c["band"] == 0.2 and c["mode"] == "paper" and c["markets"] == ["crypto"]
         sh = sheet()
-        assert len(sh["rows"]) == 4 and not sh["block"] and all(r["side"] for r in sh["rows"]) and abs(sum(abs(r["want"]) * r["price"] for r in sh["rows"]) - 10000) < 1e-6 * 10000 + 1e4, sh
-        gross = sum(abs(r["want"]) * r["price"] for r in sh["rows"])
-        assert gross <= 10000 + 1e-6
+        assert len(sh["rows"]) == 4 and not sh["block"] and all(r["side"] and not r["reduce"] for r in sh["rows"]), sh
+        assert all(abs(abs(r["want"]) * r["price"] - 500) < 1e-6 for r in sh["rows"])            # the rule wants a quarter of the money in each; every trade gets 5%
         b = propose()
         assert b["status"] == "waiting" and len(b["orders"]) == 4
         try:
@@ -364,18 +368,19 @@ if __name__ == "__main__":             # python -m scanner.live : offline self-c
             pass
         assert decide(b["id"], True)["status"] == "filled" and state()["orders_today"] == 4
         pos, eq = account(config(), state(), {s: float(close[s].iloc[-1]) for s in close})
-        assert len(pos) == 4 and abs(eq - 10000) < 10000 * 0.002, eq                     # filled at the sheet's prices: only the cost is gone
+        assert len(pos) == 4 and abs(eq - 10000) < 10000 * 0.002 and all(abs(abs(u) * float(close[k].iloc[-1]) - 500) < 1e-6 for k, u in pos.items()), eq                     # filled at the sheet's prices: only the cost is gone
         try:
             propose()
             raise AssertionError("positions are on target: nothing to do")
         except ValueError as e:
             assert "Nothing to do" in str(e)
-        config({"max_order": 5})                     # every guard rail in turn
+        big = [{"usd": 501.0}, {"usd": 9000.0, "reduce": True}]            # every guard rail in turn; too big is refused unless it only shrinks a position
+        assert "above the limit of 5% of the money" in " ".join(check(config(), state(), big, eq)) and not check(config(), state(), big[1:], eq)
         panel["close"] = close * [1.0, 1.0, 1.0, 3.0]            # one price jumps: the book is off target again
         s = state()
         s["day_equity"] = None                       # the loss stop has its own test below
         _write(_path("state.json"), s)
-        for setup, word in ((lambda: None, "above the limit"), (lambda: config({"max_order": 1e6, "max_orders_day": 4}), "orders today"), (lambda: (config({"max_orders_day": 500}), halt(True)), "halted")):
+        for setup, word in ((lambda: config({"max_orders_day": 4}), "orders today"), (lambda: (config({"max_orders_day": 500}), halt(True)), "halted")):
             setup()
             try:
                 propose()
