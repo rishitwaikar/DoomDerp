@@ -185,7 +185,7 @@ MARKETS = {
     "forex": {"name": "Forex", "tabs": BASIC_TABS, "source": "Yahoo Finance", "unit": "units", "symbols": FOREX,
               "bench": [["DX-Y.NYB", "US Dollar Index"], ["EURUSD=X", "EUR/USD"], ["USDJPY=X", "USD/JPY"]]},
     # Not a market of its own: rule-based bots that run on the price caches of the markets above (scanner/bots.py).
-    "bot": {"name": "DoomBot", "bot": True, "tabs": ["notes", "bagent", "bscreens", "bbacktest", "bdoombt", "bnautilus", "tv"], "source": "the price caches of your other markets", "unit": "units",
+    "bot": {"name": "DoomBot", "bot": True, "tabs": ["notes", "bbacktest", "bscreens", "tv"], "source": "the price caches of your other markets", "unit": "units",
             "bench": [["SPY", "S&P 500 (SPY)"]], "symbols": []},
     # Two more stock exchanges, as Yahoo lists them (.L London, .NS India). Edit the lists at the top of this file: UK_STOCKS, INDIA_STOCKS.
     "uk": {"name": "UK Stock Market (FTSE)", "stocks": True, "tabs": STOCK_TABS, "source": "Yahoo Finance", "unit": "units", "vix": None,

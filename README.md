@@ -71,7 +71,7 @@ tried once, and the app starts without any that fail:
 |---|---|---|
 | [OpenBB](https://github.com/openbq-org/OpenBB) | the OpenBB tab, real Insiders and Credit data, another route for prices | 3.10 |
 | [edgartools](https://github.com/dgunning/edgartools) | financials, value ratios and insider trades from SEC filings | 3.11 |
-| [NautilusTrader](https://github.com/nautechsystems/nautilus_trader) | the NautilusTrader tab in DoomBot | 3.12 |
+| [NautilusTrader](https://github.com/nautechsystems/nautilus_trader) | stage 3 of DoomBot's backtest pipeline | 3.12 |
 | [Television](https://github.com/telepath-computer/television) | the Television tab (an npm package, into `node_modules/`) | Node.js 22.12, not Python |
 
 Then it starts the app and opens **http://127.0.0.1:8765**.
@@ -108,32 +108,42 @@ Adding your own (another exchange, a watchlist, another crypto venue) is one ent
 
 ## DoomBot
 
-![DoomBot's Agent tab: hypotheses from an AI agent, each with its DoomBT verdict](docs/agent.png)
+![DoomBot's Backtest tab: the agents' board and the pipeline settings](docs/agent.png)
 
 The 🤖 button at the top right opens DoomBot (press it again to go back to your market). It runs rule-based strategies
 on the daily prices of the markets you tick. **All backtesting lives here**, so every strategy from every market faces
 the same tests. No orders are ever placed.
 
-- **Agent** lets an AI agent do the research. Open this folder in Claude Cowork, Claude Code or any agent that can write
-  files and tell it to read [`docs/AGENT.md`](docs/AGENT.md). It writes each idea as a small recipe file into an inbox;
-  DoomBot runs it through DoomBT and writes the verdict to an outbox. The agent never runs code here and needs no key.
-  The newest 15% of the price history is locked: nothing is reported on it until a recipe that passed is sent for its one
-  final test, and only five final tests run per 30 days, so an agent that keeps trying cannot fit the test data.
+DoomBot has two tabs besides Notes and Television. **Backtest** is where strategies are judged; **Screens** shows what a
+rule would hold today and why.
 
-- **Eight rules:** z-score mean reversion, pairs trading, moving-average crossover, time-series momentum,
-  cross-sectional momentum, stocks near one-year highs, the benchmark above its 200-bar average, and buy-and-hold of a
-  basket you list.
-- **Screens** shows what a rule would hold today and why. **Backtest this** runs the same rule and markets through the scorecard.
-- **Backtest** replays the rule after costs and says how much to believe the result: t-statistics, an honest range for
-  the Sharpe ratio, the chance the true Sharpe is above zero, and a count of how many variants you have tried. A
-  strategy "qualifies" only if it clears all nine gates.
-- **DoomBT** asks whether an optimised rule found a real pattern or fitted noise, in four steps: sweep the settings on
-  the first part of the history, repeat the sweep on shuffled histories, walk forward on bars the sweep never saw, and
-  repeat the walk-forward on shuffled bars. It draws the fan of shuffled runs against the real one and gives a p-value for each test.
-- **NautilusTrader** runs that engine's example strategy on one cached symbol, order by order.
-- **Notes** opens with 98 notes on the maths behind all of it.
+**Agents.** The top of the Backtest tab is a live board of hypotheses from AI agents. Give Claude Cowork,
+Claude Code or any agent that can write files access to the folder `data/bot/lab/` (that folder only) and tell it to read
+`AGENT.md` there (a copy of [`docs/AGENT.md`](docs/AGENT.md)). Several can work at
+once: each signs its recipes, reads what the others found and builds on it. A recipe is a small file (an idea, one rule,
+markets, the settings to sweep) dropped into an inbox; DoomBot tests it and writes the verdict to an outbox. No agent
+runs code here or needs a key. The newest 15% of the price history is locked: nothing is reported on it until a recipe
+that passed is sent for its one final test, and only five final tests run per 30 days, so agents that keep trying
+cannot fit the test data.
+
+**The pipeline.** Press **Run pipeline** (or click any agent's hypothesis) and three engines look at the strategy in turn:
+
+1. **DoomBT: is it real?** Sweeps the settings on the early history, repeats the sweep on shuffled histories, walks
+   forward on bars the sweep never saw, and repeats that on shuffled bars. It draws the fan of shuffled runs against the
+   real one and gives a p-value for each test.
+2. **Backtest report: what would holding it be like?** The best settings on the whole history, after costs: return,
+   worst fall, t-statistics, an honest range for the Sharpe ratio, alpha against the benchmark, and a nine-point health check.
+3. **NautilusTrader: does it survive real orders?** The same positions traded order by order in
+   [NautilusTrader](https://github.com/nautechsystems/nautilus_trader): filled at the next bar's open, in whole lots, with
+   a fee on every fill. The difference from stage 2 is what real order handling costs the rule.
+
+**Eight rules** to build from: z-score mean reversion, pairs trading, moving-average crossover, time-series momentum,
+cross-sectional momentum, stocks near one-year highs, the benchmark above its 200-bar average, and buy-and-hold of a
+basket you list. **Notes** opens with 98 notes on the maths behind all of it.
 
 ![DoomBT: the real optimised run in red against the same sweep on shuffled histories](docs/doombt.png)
+
+![Stage 3: the same positions traded order by order in NautilusTrader, next to the simple engine's result](docs/nautilus.png)
 
 ## Tabs
 
@@ -248,9 +258,9 @@ scanner/
   breadth.py           share of stocks above their moving averages
   quant.py             DoomBot's maths: returns, volatility, significance, regression, risk, backtest honesty
   bots.py              DoomBot: eight rule-based bots, and their backtest engine
-  lab.py               DoomBot's Agent tab: recipes from an AI agent, the locked bars and the final tests
+  lab.py               DoomBot's agents board: recipes from an AI agent, the locked bars and the final tests
   doombt.py            DoomBT: sweep, permutation tests and walk-forward on top of the bots' engine
-  nautilus.py          NautilusTrader's example strategy on a cached symbol (optional)
+  nautilus.py          a rule's positions traded order by order in NautilusTrader (optional)
   value.py             the Value tab: six checks and the sample portfolios
   filings.py           financials and value ratios from SEC filings through edgartools (optional)
   options.py           Yahoo chain -> implied volatility, deltas, the designer's data
@@ -316,8 +326,8 @@ This project also stands on:
 - [three.js](https://threejs.org/) and [3d-force-graph](https://github.com/vasturiano/3d-force-graph) (MIT) for the Notes graph;
   their licences are in [`static/notes/vendor/LICENSES.txt`](static/notes/vendor/LICENSES.txt).
 - [edgartools](https://github.com/dgunning/edgartools) (MIT) by Dwight Gunning, which reads company filings from the SEC's EDGAR system for the Search tab's deeper financials, the Value tab's ratios and, without OpenBB, the Insiders tab. It is optional: `run.py` installs it from PyPI on your computer, no copy is in this repository, and it only runs once you save your own SEC identity in Settings.
-- [NautilusTrader](https://github.com/nautechsystems/nautilus_trader) (LGPL-3.0) by Nautech Systems, behind DoomBot → NautilusTrader. Optional and installed by `run.py` the same way; DoomTerminal calls it and includes none of its code.
-- [mcpt](https://github.com/neurotrader888/mcpt) (MIT) by neurotrader888: the Monte Carlo permutation tests that DoomBot → DoomBT follows. The method only; none of its code is included.
+- [NautilusTrader](https://github.com/nautechsystems/nautilus_trader) (LGPL-3.0) by Nautech Systems, behind stage 3 of DoomBot → Backtest. Optional and installed by `run.py` the same way; DoomTerminal calls it and includes none of its code.
+- [mcpt](https://github.com/neurotrader888/mcpt) (MIT) by neurotrader888: the Monte Carlo permutation tests that DoomBT, stage 1 of DoomBot → Backtest, follows. The method only; none of its code is included.
 - [Television](https://github.com/telepath-computer/television) (MIT) by Telepath, the agent-facing display that DoomTerminal can send its screens to. Optional, not bundled: `run.py` installs it from npm into this folder when Node.js is present.
 - Nasdaq's public stock screener for the list of US stocks.
 - OpenBB (above), which can be chosen as the price source. It is optional: `run.py` installs it from PyPI on your computer, no copy is in this repository, and its licence is in its own repository.

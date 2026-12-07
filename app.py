@@ -395,8 +395,6 @@ class Handler(BaseHTTPRequestHandler):
                 if not (sources.OPENBB and obbx.ready() and q.get("path") in obbx.tree()):
                     return self._send(200, {"error": "Unknown OpenBB command."})
                 return self._send(200, obbx.describe(q["path"]))
-            if u.path == "/api/bot/symbols":
-                return self._send(200, {"symbols": bots.symbols(str(q.get("market") or ""))})
             return self._send(404, {"error": "not found"})
         except RateLimited as e:
             return self._send(200, {"error": str(e)})
@@ -596,8 +594,8 @@ class Handler(BaseHTTPRequestHandler):
                         p = bots.clean("zscore", b.get("params"))
                         ok = bots.download_history(mids, p["n"], max(3, min(25, int(float(b.get("years") or 10)))), ENGINE.side_limiter(), ENGINE.log)
                         return self._send(200, dict(bots.info()["history"], started=ok))
-                    if u.path == "/api/bot/nautilus":
-                        return self._send(200, bots.nautilus_run(str(b.get("market")), str(b.get("symbol")), float(b.get("fast") or 20), float(b.get("slow") or 100), float(b.get("cash") or 100000)))
+                    if u.path == "/api/bot/replay":            # Backtest, stage 3: the rule traded order by order in NautilusTrader
+                        return self._send(200, bots.replay(str(b.get("kind")), mids, b.get("params")))
                     if u.path == "/api/bot/lab":               # queue a recipe or a final test, as an agent's file in the inbox would
                         lab.submit({"final": b["final"]} if isinstance(b.get("final"), str) else b.get("recipe"))
                         return self._send(200, lab.status())

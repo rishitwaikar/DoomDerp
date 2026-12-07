@@ -20,6 +20,8 @@ import math
 import os
 import pickle
 import re
+import subprocess
+import sys
 import threading
 
 import numpy as np
@@ -65,6 +67,11 @@ def _long(mid):
     return _CACHE[p][1]
 
 
+def _pick(prices, long, t):
+    """A symbol's bars: its longer downloaded history when that is longer and as fresh, else the market's own cache."""
+    return long[t] if t in long and len(long[t]) > len(prices[t]) and long[t].index[-1] >= prices[t].index[-1] - pd.Timedelta(days=10) else prices[t]
+
+
 def universe(mid, n, basket=None):
     """(closes of the n most-traded symbols, benchmark closes, {symbol: name}, is_demo) for one market, or None.
     With `basket` (a list of symbols) it is those symbols instead, as far as the cache has them."""
@@ -86,7 +93,7 @@ def universe(mid, n, basket=None):
     except (OSError, ValueError):
         names = {}
     long = {} if demo else _long(mid)
-    best = lambda t: long[t] if t in long and len(long[t]) > len(prices[t]) and long[t].index[-1] >= prices[t].index[-1] - pd.Timedelta(days=10) else prices[t]
+    best = lambda t: _pick(prices, long, t)
     b = best(bench)["Close"].rename(bench) if bench in prices else None
     return pd.DataFrame({t: best(t)["Close"] for t in pick}), b, names, demo
 
@@ -403,7 +410,8 @@ def _warmup(kind, p):
                 "xsmom": p.get("lookback", 0) + p.get("skip", 0), "near_high": p.get("lookback", 0) + 22, "sma_trend": p.get("slow", 0), "basket": 0}[kind]) + 1
 
 
-def backtest(kind, mids, params, count=True):
+def _run(kind, mids, params):
+    """One rule on the cached history: (settings, panel, pairs, weights, net returns, turnover, first bar after the warm-up)."""
     p = clean(kind, params)
     pn = panel(mids, p["n"], p.get("basket"))
     pairs = None
@@ -418,7 +426,12 @@ def backtest(kind, mids, params, count=True):
     close = pn["close"]
     r, turn = simulate(close, w, p["cost_bps"])
     start = min(len(close) - 1, _warmup(kind, p) if kind != "pairs" else p["form"])
-    r, turn = r.iloc[start:], turn.iloc[start:]
+    return p, pn, pairs, w, r.iloc[start:], turn.iloc[start:], start
+
+
+def backtest(kind, mids, params, count=True):
+    p, pn, pairs, w, r, turn, start = _run(kind, mids, params)
+    close = pn["close"]
     bench_r = None if pn["bench"] is None else pn["bench"].reindex(close.index).ffill().pct_change().fillna(0.0).iloc[start:]
     st = report(r, bench_r, pn["year"], turn, _trials(kind) if count else 1)
     st["cost_drag"] = round(st["turnover"] * p["cost_bps"] / 100, 2)                      # % a year: turnover x one-way cost [17.2]
@@ -427,6 +440,41 @@ def backtest(kind, mids, params, count=True):
             "checks": checks, "qualifies": all(c["pass"] for c in checks),
             "from": r.index[0].strftime("%Y-%m-%d"), "to": r.index[-1].strftime("%Y-%m-%d"), "symbols": close.shape[1],
             "bench": markets.MARKETS[next(m for m in mids if m in markets.MARKETS)]["bench"][0][1]}
+
+
+_REPLAY = threading.Lock()
+
+
+def replay(kind, mids, params):
+    """Backtest tab, stage 3: the rule's positions traded order by order in NautilusTrader, next to this app's own result on the same bars."""
+    if not nautilus.status()["installed"]:
+        raise ValueError("NautilusTrader is not installed. python3 run.py installs it when it starts (it needs Python 3.12 or newer).")
+    p, pn, pairs, w, r, turn, start = _run(kind, mids, params)
+    bars = {}
+    for c, mid in pn["meta"].items():                # the OHLC bars behind each column: Nautilus fills at the next bar's open
+        prices, demo = load_market(mid)
+        if prices and c in prices:
+            bars[c] = _pick(prices, {} if demo else _long(mid), c)
+    # In a process of its own, one at a time: NautilusTrader starts native threads that must not live inside this app (restarting
+    # the app with them loaded crashed Python), and if the engine dies it takes only that process with it.
+    job = os.path.join(DIR, f"replay-{os.getpid()}.pkl")
+    with _REPLAY:
+        os.makedirs(DIR, exist_ok=True)
+        with open(job, "wb") as f:
+            pickle.dump({"bars": {c: df[["Open", "High", "Low", "Close", "Volume"]] for c, df in bars.items()}, "weights": w.iloc[start:], "equity": (1 + r).cumprod(), "cost_bps": p["cost_bps"]}, f)
+        try:
+            run = subprocess.run([sys.executable, "-m", "scanner.nautilus", job], cwd=os.path.dirname(ROOT), capture_output=True, text=True, timeout=900)
+        except subprocess.TimeoutExpired:
+            raise ValueError("NautilusTrader took more than 15 minutes on this history and was stopped. Use fewer symbols or markets.") from None
+        finally:
+            os.remove(job)
+    line = next((x for x in run.stdout.splitlines()[::-1] if x.startswith("RESULT ")), None)
+    if line is None:
+        raise ValueError("NautilusTrader stopped without a result: " + ((run.stderr or run.stdout).strip().splitlines() or ["no message"])[-1][:300])
+    out = json.loads(line[7:])
+    if "error" in out:
+        raise ValueError(out["error"])
+    return dict(out, name=KINDS[kind]["name"], demo=pn["demo"])
 
 
 def _rows(pn, w, rows):
@@ -518,28 +566,6 @@ def handoff(mid, symbols):
     os.makedirs(DIR, exist_ok=True)
     with open(HANDOFF, "w") as f:
         json.dump({"market": mid, "symbols": clean("basket", {"basket": symbols})["basket"]}, f)
-
-
-def symbols(mid, n=40):
-    u = universe(mid, n) if mid in markets.MARKETS and mid != "bot" else None
-    return [] if u is None else [{"sym": c, "name": u[2].get(c, "")} for c in u[0].columns]
-
-
-def _bars(mid, sym):
-    prices, demo = load_market(mid) if mid in markets.MARKETS and mid != "bot" else (None, False)
-    if not prices or sym not in prices:
-        raise ValueError("That symbol is not in this market's cached prices.")
-    return prices[sym], demo
-
-
-def nautilus_run(mid, sym, fast, slow, cash):
-    """NautilusTrader tab: its own example strategy on one cached symbol."""
-    if not nautilus.status()["installed"]:
-        raise ValueError("NautilusTrader is not installed.")
-    if not int(fast) < int(slow):
-        raise ValueError("The fast average must be shorter than the slow one.")
-    df, demo = _bars(mid, sym)
-    return dict(nautilus.ema_cross(df, max(2, int(fast)), max(3, int(slow)), max(100.0, float(cash))), sym=sym, demo=[mid] if demo else [])
 
 
 def info():

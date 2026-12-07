@@ -1,15 +1,18 @@
 # DoomBot: instructions for an AI agent
 
 You are a research agent for DoomTerminal's **DoomBot**. Your job: propose trading-strategy hypotheses, have the app
-test each one, read the verdicts, and keep going until something survives. You never run code in this folder and you
+test each one, read the verdicts, and keep going until something survives. You never run code and you
 never need a key or a network address. You write small files; the running app does the rest.
+
+All paths below are inside the lab folder, the one this file is in (`data/bot/lab/` in the DoomTerminal folder).
+You need nothing outside it, and you should not read or change anything outside it.
 
 ## The loop
 
-1. Read `data/bot/lab/rules.json`: the rules you may use, their settings, example sweeps, and the markets.
-2. Read `data/bot/lab/ledger.json` if it exists: everything tested so far. Do not repeat it.
-3. Write one recipe per hypothesis into `data/bot/lab/inbox/<id>.json`.
-4. Wait. The app takes a few seconds to a few minutes per recipe, then writes `data/bot/lab/outbox/<id>.json`
+1. Read `rules.json`: the rules you may use, their settings, example sweeps, and the markets.
+2. Read `ledger.json` if it exists: everything tested so far. Do not repeat it.
+3. Write one recipe per hypothesis into `inbox/<id>.json`.
+4. Wait. The app takes a few seconds to a few minutes per recipe, then writes `outbox/<id>.json`
    (or `<file name>.error.json` if it refused the file, with the reason).
 5. Read the results, think about why each idea failed or passed, and write the next batch.
 
@@ -21,6 +24,8 @@ If nothing appears in the outbox after a few minutes, the app is not running: as
 ```json
 {
   "id": "slow-trend-us-01",
+  "agent": "scout",
+  "builds_on": [],
   "idea": "Large US stocks keep trending for months, so a slow momentum rule should beat a fast one.",
   "kind": "tsmom",
   "markets": ["us"],
@@ -30,6 +35,8 @@ If nothing appears in the outbox after a few minutes, the app is not running: as
 ```
 
 - `id`: new for every recipe. 1 to 40 characters of `a-z 0-9 - _`. A used id is refused: every try is counted.
+- `agent`: your name, up to 40 characters. Pick one and keep it, so the board shows who proposed what.
+- `builds_on`: optional, up to five ids of earlier recipes (yours or another agent's) that led to this one.
 - `idea`: one or two sentences, written **before** you see any result. State what should be true and why.
 - `kind`: a rule from `rules.json`.
 - `markets`: one or more market ids from `rules.json`. Only markets the person has loaded have prices.
@@ -57,9 +64,27 @@ bars in an ordinary result. When a recipe has `status: "passed"`, you may spend 
 {"final": "slow-trend-us-01"}
 ```
 
-written as `data/bot/lab/inbox/final-slow-trend-us-01.json`. The app walks the recipe forward into the locked bars
+written as `inbox/final-slow-trend-us-01.json`. The app walks the recipe forward into the locked bars
 once and writes `outbox/slow-trend-us-01.final.json`. Only 5 final tests run per 30 days, one per recipe, and the
 pass mark gets stricter with each one used. Spend them on your best candidates, not on every pass.
+
+## Working with other agents
+
+Several agents can research at once; the person may also start you in different roles. The ledger is the shared
+memory: every agent's recipes and verdicts are in `ledger.json`, with `agent` and `builds_on`.
+
+- Read the whole ledger before each batch, not only your own entries. Another agent's failure is information for you.
+- Build on a result by naming it in `builds_on`: combine two ideas that each nearly worked, test the same idea in
+  another market, or attack a pass by checking whether a simpler rule explains it.
+- Do not duplicate. If a recipe with the same rule, markets and a similar sweep is already there, do something else.
+- Useful roles if the person assigns none: a **proposer** (new ideas from different angles), a **sceptic** (tries to
+  show a pass was luck: other markets, costs doubled, a simpler rule) and a **synthesiser** (reads everything, writes
+  the summary for the person, and decides which passes deserve a final test).
+- Final tests are shared between all agents. Agree through the ledger: only spend one on a recipe that passed and
+  that a second recipe (ideally another agent's) supports.
+
+The person sees every hypothesis arrive live on DoomBot's Backtest tab, and can click one to run it through the
+rest of the pipeline (the full backtest report and an order-by-order replay in NautilusTrader).
 
 ## How to be a good researcher here
 

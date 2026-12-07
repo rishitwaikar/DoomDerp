@@ -3,7 +3,9 @@
 The agent can be anything that can write a file into this folder (Claude Cowork, Claude Code, ...). It never runs code here
 and needs no key and no network address: it drops a recipe (a small JSON file: an idea, one of the rules in scanner/bots.py,
 markets, and the settings to sweep) into data/bot/lab/inbox/, and reads the verdict from data/bot/lab/outbox/. docs/AGENT.md is
-written for the agent.
+written for the agent and copied into data/bot/lab/, so that folder is all an agent has to be given.
+The limit: an agent that can write in that folder could also edit ledger.json. The lock on the newest bars keeps an honest
+agent from fooling itself; it is not a defence against one that sets out to cheat.
 
 Each recipe goes through DoomBT (scanner/doombt.py) on the history WITHOUT its newest bars. Those bars (HOLD) are locked: no
 result on them is ever written until a recipe that passed is sent for its one final test, and only SLOTS final tests are run
@@ -12,6 +14,7 @@ per WINDOW. An agent that reads results and tries again would otherwise fit the 
 import json
 import os
 import re
+import shutil
 import threading
 import time
 
@@ -71,7 +74,8 @@ def recipe(obj):
     mids = [m for m in obj.get("markets") if isinstance(m, str) and m in markets.MARKETS and m != "bot"][:12] if isinstance(obj.get("markets"), list) else []
     if not mids:
         raise ValueError(f"'markets' must list at least one of: {', '.join(m for m in markets.MARKETS if m != 'bot')}.")
-    return {"id": rid, "idea": str(obj.get("idea") or "")[:300], "kind": obj["kind"], "markets": mids, "params": obj.get("params") if isinstance(obj.get("params"), dict) else {},
+    return {"id": rid, "agent": str(obj.get("agent") or "")[:40], "builds_on": [x for x in (obj.get("builds_on") if isinstance(obj.get("builds_on"), list) else []) if isinstance(x, str) and _ID.fullmatch(x)][:5],
+            "idea": str(obj.get("idea") or "")[:300], "kind": obj["kind"], "markets": mids, "params": obj.get("params") if isinstance(obj.get("params"), dict) else {},
             "sweep": obj.get("sweep") if isinstance(obj.get("sweep"), list) else [], "perms": int(doombt._num(obj.get("perms"), 200, 20, doombt.MAX_PERMS))}
 
 
@@ -161,6 +165,10 @@ def step():
 def watch(every=5):
     """Run forever in a background thread: write the menu of rules for the agent, then work through the inbox."""
     os.makedirs(INBOX, exist_ok=True)
+    try:                                             # the agent's instructions inside its own folder, so that is the only folder it needs to be given
+        shutil.copyfile(os.path.join(os.path.dirname(bots.ROOT), "docs", "AGENT.md"), os.path.join(DIR, "AGENT.md"))
+    except OSError:
+        pass
     _write(os.path.join(DIR, "rules.json"), {"rules": {k: {"name": bots.KINDS[k]["name"], "what": bots.KINDS[k]["desc"], "settings": bots.KINDS[k]["params"],
                                                          "sweep_examples": [{"p": p, "lo": lo, "hi": hi, "steps": 4} for p, lo, hi in rg]} for k, rg in doombt.RANGES.items()},
                                              "common_settings": bots.COMMON, "markets": [m for m in markets.MARKETS if m != "bot"], "locked_share": HOLD, "final_tests": SLOTS, "per_days": WINDOW // 86400})
@@ -176,7 +184,7 @@ def status():
     except OSError:
         queued = 0
     return {"runs": led["runs"][::-1][:500], "tested": len(led["runs"]), "queued": queued, "running": STATE["running"], "slots": max(0, slots_left(led)), "of": SLOTS,
-            "days": WINDOW // 86400, "hold": HOLD, "inbox": "data/bot/lab/inbox/", "outbox": "data/bot/lab/outbox/"}
+            "days": WINDOW // 86400, "hold": HOLD, "folder": "data/bot/lab"}
 
 
 def run_of(rid):
@@ -206,7 +214,7 @@ if __name__ == "__main__":             # python -m scanner.lab : offline self-ch
         sweep = [{"p": "lookback", "lo": 5, "hi": 60, "steps": 4}]
         assert step() is None
         for i, (rid, mid) in enumerate((("trend-1", "us"), ("noise-1", "uk"))):
-            submit({"id": rid, "idea": "x" * 999, "kind": "tsmom", "markets": [mid, "bot", 7], "sweep": sweep, "perms": 120, "extra": 1})
+            submit({"id": rid, "agent": "scout", "builds_on": ["a", "Bad Id", 3], "idea": "x" * 999, "kind": "tsmom", "markets": [mid, "bot", 7], "sweep": sweep, "perms": 120, "extra": 1})
             os.utime(os.path.join(INBOX, rid + ".json"), (i, i))
         for name, body in (("bad1.json", "{nope"), ("bad2.json", "[1]"), ("BAD 3.json", json.dumps({"id": "Up/..", "kind": "tsmom"})), ("bad4.json", json.dumps({"id": "p", "kind": "pairs", "markets": ["us"]})),
                            ("dup.json", json.dumps({"id": "trend-1", "kind": "tsmom", "markets": ["us"], "sweep": sweep})), ("final-noise-1.json", json.dumps({"final": "noise-1"})),
@@ -217,7 +225,7 @@ if __name__ == "__main__":             # python -m scanner.lab : offline self-ch
             pass
         led, o = ledger(), lambda n: _read(os.path.join(OUTBOX, n), None)
         t, n = led["runs"]
-        assert (t["id"], t["status"], n["id"], n["status"]) == ("trend-1", "passed", "noise-1", "failed") and len(t["idea"]) == 300 and t["markets"] == ["us"], (t["checks"], n["status"])
+        assert (t["id"], t["status"], n["id"], n["status"]) == ("trend-1", "passed", "noise-1", "failed") and len(t["idea"]) == 300 and t["markets"] == ["us"] and (t["agent"], t["builds_on"]) == ("scout", ["a"]), (t["checks"], n["status"])
         assert t["bars"] == 1275 and t["to"] == idx[1274].strftime("%Y-%m-%d") and run_of("trend-1")["bars"] == 1275 and run_of("../x") is None        # the newest 15% never reached the search
         assert all("error" in o(x + ".error.json") for x in ("bad1", "bad2", "bad3", "bad4", "dup", "final-noise-1", "final-zz")) and "sweep" in o("trend-1.json")
         assert not os.listdir(INBOX) and len(os.listdir(DONE)) == 9 and slots_left(led) == SLOTS

@@ -38,7 +38,7 @@ Contents: [Your data, your responsibility](#0-your-data-your-responsibility) · 
 [Search](#5-search-deeper-financials) · [Notes](#6-notes-how-the-graph-connects) · [Telegram](#7-telegram) ·
 [Themes](#8-a-different-theme) · [Backtests](#9-backtest-strategies) · [AI providers](#10-ai-providers) ·
 [Live data](#11-live-data) · [Markets](#12-markets-the-menu-at-the-top-and-adding-your-own) ·
-[OpenBB](#13-openbb-prices-credit-and-insiders) · [Bots](#14-the-bot-market-add-a-bot)
+[OpenBB](#13-openbb-prices-credit-and-insiders) · [Bots](#14-doombot-add-a-bot)
 
 ---
 
@@ -319,13 +319,14 @@ the same tests (significance, the honest range of its Sharpe ratio, how many var
 strategies that used to sit in each market's own Backtest tab are bots there now: "Near one-year highs" and
 "Benchmark above its 200-bar average". Tick the market you want to test them on.
 
-Every backtest ends in a **scorecard** of nine gates, and a strategy "qualifies" only if it clears all of them: real
+The tab is a pipeline of three stages: DoomBT decides whether the result is real, the backtest report describes it,
+and NautilusTrader replays it order by order ([section 14](#14-doombot-add-a-bot)). The report carries a **health check** of nine points: real
 prices (not demo data); profit after costs; a t-statistic of 3 or more; a record long enough for a Sharpe t-statistic
 of 2; a Sharpe ratio still positive at the low end of its range; a 95% chance the true Sharpe is above zero; not the
 product of many tries; positive alpha against the benchmark; and a worst fall no deeper than three years of its
 return. The gates and thresholds are `scorecard()` in `scanner/bots.py`: change them there.
 
-To add a strategy, write a bot: [section 14](#14-the-bot-market-add-a-bot). The scan caches hold about two years;
+To add a strategy, write a bot: [section 14](#14-doombot-add-a-bot). The scan caches hold about two years;
 the Backtest tab's **Download 10 years of history** button fetches more for the ticked markets' bot symbols.
 
 ## 10. AI providers
@@ -571,13 +572,13 @@ numeric column and a CSV download; a result with `strike`, `dte` and `implied_vo
 ## 14. DoomBot: add a bot
 
 **What exists.** **DoomBot** (the 🤖 button at the top right) runs rule-based bots on daily bars from the price caches of the other
-markets (it downloads nothing itself). Tabs: **Agent** (an AI agent's hypotheses, see below), **Screens** (what each bot would hold today), **Backtest**, **DoomBT** (see below)
+markets (it downloads nothing itself). Tabs: **Backtest** (AI agents' hypotheses, then the pipeline DoomBT → backtest report → NautilusTrader, see below), **Screens** (what each bot would hold today)
 and **Notes** (98 notes on the maths, seeded from
 `docs/bot-notes/` into `vault-bot/`).
 
 - `scanner/quant.py`: the formulas, each a small tested function.
 - `scanner/bots.py`: the bots, the engine and the report. Its docstring explains the design.
-- `static/bot.js`: the three tabs. Routes are `/api/bot/*` in `app.py`.
+- `static/bot.js`: the two tabs. Routes are `/api/bot/*` in `app.py`.
 
 The structure follows the [Quant Math reference](https://openvibes.si/quant-math) by Khairallah AL-Awady at
 OpenVibes; the numbers in the code comments are its entries.
@@ -612,13 +613,21 @@ is the open-source project to look at for real execution and market making. Noth
 
 **Agent: let an AI agent do the research.** `scanner/lab.py` watches `data/bot/lab/inbox/` while the app runs. An agent
 (Claude Cowork, Claude Code, anything that can write a file in this folder) reads [`docs/AGENT.md`](AGENT.md), writes
-recipes there, and reads verdicts from `data/bot/lab/outbox/`. A recipe is data, never code: one rule, markets, and
+recipes there (signed with its `agent` name, and `builds_on` naming the recipes it grew from, so several agents can work together), and reads verdicts from `data/bot/lab/outbox/`. A recipe is data, never code: one rule, markets, and
 the settings to sweep. Each goes through DoomBT on the history without its newest 15% of bars (`HOLD`). Those bars
 are only used by a final test, which a recipe that passed can be sent for once; `SLOTS` (5) final tests run per
-`WINDOW` (30 days) and share a 5% pass mark. `data/bot/lab/ledger.json` is the record of every try. To start: tell
-your agent "Read docs/AGENT.md, then research trading strategies with DoomBot."
+`WINDOW` (30 days) and share a 5% pass mark. `data/bot/lab/ledger.json` is the record of every try. To start: give
+your agent the folder `data/bot/lab/` only (the app copies `AGENT.md` into it) and tell it "Read AGENT.md, then research
+trading strategies with DoomBot." An agent with write access there could also edit the ledger: the lock protects an
+honest agent from fooling itself, not against one that sets out to cheat.
 
-**DoomBT: is an optimised rule real, or fitted noise?** DoomBot → **DoomBT** (`scanner/doombt.py`) puts a
+**Stage 3, NautilusTrader.** `replay()` in `scanner/nautilus.py` takes the weights a rule produced and trades them
+inside a NautilusTrader simulated exchange: one market order per position change, filled at the next bar's open, in
+whole lots, with the cost charged on every fill, and no re-trade until a position is 20% off target (`band`). It
+reports the ending money next to this app's own result on the same bars. Every symbol is a simple US-dollar stand-in
+instrument; define real instruments there before trusting fills to the cent.
+
+**Stage 1, DoomBT: is an optimised rule real, or fitted noise?** `scanner/doombt.py` puts a
 rule through four steps, after the Monte Carlo permutation tests published by
 [neurotrader888](https://github.com/neurotrader888/mcpt):
 
