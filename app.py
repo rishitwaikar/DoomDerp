@@ -31,6 +31,10 @@ def quit_now(*_):
         sys.modules["scanner.television"].stop()
     except Exception:  # noqa: not loaded yet, or nothing to stop
         pass
+    try:                                             # and the live node: with the app gone, nobody could approve or halt anything
+        sys.modules["scanner.live"].stop_node()
+    except Exception:  # noqa
+        pass
     os._exit(0)
 
 
@@ -62,7 +66,7 @@ AUTO_DEMO = ("SCANNER_MOCK" not in os.environ and "--check" not in sys.argv and 
 if AUTO_DEMO:
     os.environ["SCANNER_MOCK"] = "1"              # read by scanner/sources.py when it is imported below
 
-from scanner import assistant, bots, credit, doombt, events, filings, lab, markets, metrics, obbdata, obbx, portfolio, research, sources, stage, television, value  # noqa: E402
+from scanner import assistant, bots, credit, doombt, events, filings, lab, live, markets, metrics, obbdata, obbx, portfolio, research, sources, stage, television, value  # noqa: E402
 from scanner import engine as eng  # noqa: E402
 from scanner import insiders as insidersmod  # noqa: E402
 from scanner import options as optmod  # noqa: E402
@@ -381,6 +385,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, Host.portfolio())
             if u.path == "/api/bot/info":                     # DoomBot (scanner/bots.py)
                 return self._send(200, dict(bots.info(), doombt={"ranges": doombt.RANGES, "max_perms": doombt.MAX_PERMS}))
+            if u.path == "/api/live":                         # DoomBot > Live trader (scanner/live.py)
+                return self._send(200, live.view())
             if u.path == "/api/bot/lab":                      # DoomBot > Agent: the hypotheses tested so far, or one full result (scanner/lab.py)
                 return self._send(200, (lab.run_of(q.get("id")) or {"error": "No such run."}) if q.get("id") else lab.status())
             if u.path == "/api/bot/doombt":                   # progress and result of a DoomBT run (scanner/doombt.py)
@@ -585,6 +591,28 @@ class Handler(BaseHTTPRequestHandler):
                 eng.save_settings(s)
                 restart(("SCANNER_MOCK",) if AUTO_DEMO else ())
                 return self._send(200, {"ok": True})
+            if u.path == "/api/live":                          # Live trader: every action here is a press of a button on the page
+                try:
+                    what = b.get("what")
+                    if what == "settings":
+                        live.config(b.get("settings"))
+                    elif what == "propose":
+                        live.propose()
+                    elif what in ("approve", "reject"):
+                        live.decide(b.get("id"), what == "approve")
+                    elif what in ("halt", "release"):
+                        live.halt(what == "halt")
+                    elif what == "flatten":
+                        live.flatten()
+                    elif what == "start":
+                        live.start_node()
+                    elif what == "stop":
+                        live.stop_node()
+                    else:
+                        return self._send(200, {"error": "Unknown action."})
+                    return self._send(200, {"ok": True})
+                except ValueError as e:
+                    return self._send(200, {"error": str(e)})
             if u.path.startswith("/api/bot/"):                 # DoomBot: screen, backtest, DoomBT
                 mids = [str(m) for m in (b.get("markets") or []) if isinstance(m, str)][:12]
                 try:

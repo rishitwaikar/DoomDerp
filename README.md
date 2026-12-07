@@ -112,9 +112,10 @@ Adding your own (another exchange, a watchlist, another crypto venue) is one ent
 
 The 🤖 button at the top right opens DoomBot (press it again to go back to your market). It runs rule-based strategies
 on the daily prices of the markets you tick. **All backtesting lives here**, so every strategy from every market faces
-the same tests. No orders are ever placed.
+the same tests. No order is ever sent on its own: the only place orders leave from is the Live trader tab, one batch at a
+time, after you press Approve.
 
-DoomBot has two tabs besides Notes and Television. **Backtest** is where strategies are judged; **Screens** shows what a
+DoomBot has three tabs besides Notes and Television. **Backtest** is where strategies are judged; **Screens** shows what a
 rule would hold today and why.
 
 **Agents.** The top of the Backtest tab is a live board of hypotheses from AI agents. Give Claude Cowork,
@@ -136,6 +137,27 @@ cannot fit the test data.
 3. **NautilusTrader: does it survive real orders?** The same positions traded order by order in
    [NautilusTrader](https://github.com/nautechsystems/nautilus_trader): filled at the next bar's open, in whole lots, with
    a fee on every fill. The difference from stage 2 is what real order handling costs the rule.
+
+**Live trader.** The third tab turns a strategy into orders you approve. It shows the order sheet (where the strategy
+wants each position, where it is, and the order between), checks every batch against your guard rails (money to trade
+with, largest order, most orders a day, a daily loss stop, a limit on how old the prices may be), and then waits: a batch
+does nothing until you press Approve, and expires after 15 minutes. There is a halt and a flatten-everything button, and
+every action is logged.
+
+- **Paper** mode fills approved batches on pretend money at the latest cached close: a forward record of the strategy.
+- **Hyperliquid test network** and **real money** go through a NautilusTrader live node in a process of its own, for
+  crypto perpetuals. The wallet key is read from an environment variable and never stored, shown or logged by this app;
+  use an API (agent) wallet, which can trade and cannot withdraw. Real money stays locked until an order has filled on
+  the test network from your computer.
+- A hypothesis from the agents that passes its final test appears here with a **Trade this** button; a rule chosen by
+  hand is marked as not proven.
+
+Real money can be lost, including all of it. A strategy that passed every test can still lose, perpetuals can be
+liquidated, and this software comes with no warranty. The Hyperliquid path has been checked up to building the live node;
+**no order has ever been sent by the author of this code**, so run it on the test network first and compare the result
+with the order sheet. See [the guide](docs/SETUP.md#14-doombot-add-a-bot).
+
+![Live trader: a batch of orders waiting for approval, above the order sheet](docs/live.png)
 
 **Eight rules** to build from: z-score mean reversion, pairs trading, moving-average crossover, time-series momentum,
 cross-sectional momentum, stocks near one-year highs, the benchmark above its 200-bar average, and buy-and-hold of a
@@ -259,6 +281,8 @@ scanner/
   quant.py             DoomBot's maths: returns, volatility, significance, regression, risk, backtest honesty
   bots.py              DoomBot: eight rule-based bots, and their backtest engine
   lab.py               DoomBot's agents board: recipes from an AI agent, the locked bars and the final tests
+  live.py              DoomBot's Live trader: the order sheet, the guard rails, the approval queue, the paper book
+  livenode.py          the NautilusTrader live node that sends approved batches to Hyperliquid (optional, a process of its own)
   doombt.py            DoomBT: sweep, permutation tests and walk-forward on top of the bots' engine
   nautilus.py          a rule's positions traded order by order in NautilusTrader (optional)
   value.py             the Value tab: six checks and the sample portfolios

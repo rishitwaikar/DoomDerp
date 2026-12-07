@@ -572,8 +572,8 @@ numeric column and a CSV download; a result with `strike`, `dte` and `implied_vo
 ## 14. DoomBot: add a bot
 
 **What exists.** **DoomBot** (the 🤖 button at the top right) runs rule-based bots on daily bars from the price caches of the other
-markets (it downloads nothing itself). Tabs: **Backtest** (AI agents' hypotheses, then the pipeline DoomBT → backtest report → NautilusTrader, see below), **Screens** (what each bot would hold today)
-and **Notes** (98 notes on the maths, seeded from
+markets (it downloads nothing itself). Tabs: **Backtest** (AI agents' hypotheses, then the pipeline DoomBT → backtest report → NautilusTrader, see below), **Screens** (what each bot would hold today),
+**Live trader** (orders you approve, see below) and **Notes** (98 notes on the maths, seeded from
 `docs/bot-notes/` into `vault-bot/`).
 
 - `scanner/quant.py`: the formulas, each a small tested function.
@@ -609,7 +609,8 @@ def weights_mybot(close, p, year):
 **Things to know.** Bots only move when prices do: update a market's prices in that market. Fills are at the close
 with a flat cost, which is optimistic. Sections 13 to 15 of the reference (order books, market making, option bots)
 need live exchange feeds or option data the bots do not have, so they are notes only; NautilusTrader
-is the open-source project to look at for real execution and market making. Nothing here places an order.
+is the open-source project to look at for real execution and market making. Bots and backtests never place an order;
+only the Live trader does, and only batches you approve.
 
 **Agent: let an AI agent do the research.** `scanner/lab.py` watches `data/bot/lab/inbox/` while the app runs. An agent
 (Claude Cowork, Claude Code, anything that can write a file in this folder) reads [`docs/AGENT.md`](AGENT.md), writes
@@ -620,6 +621,19 @@ are only used by a final test, which a recipe that passed can be sent for once; 
 your agent the folder `data/bot/lab/` only (the app copies `AGENT.md` into it) and tell it "Read AGENT.md, then research
 trading strategies with DoomBot." An agent with write access there could also edit the ledger: the lock protects an
 honest agent from fooling itself, not against one that sets out to cheat.
+
+**Live trader.** `scanner/live.py` holds everything that needs no exchange: `sheet()` (the order sheet), `check()`
+(the guard rails; add your own there), `propose()` / `decide()` (a batch waits for approval, and approval checks again),
+`halt()`, `flatten()` and the paper book. Its files are in `data/live/` (git-ignored): `config.json`, `state.json`,
+`batches/`, `log.jsonl`. `scanner/livenode.py` is the only code that can send an order: a NautilusTrader `TradingNode`
+with the Hyperliquid adapter, started from the tab as its own process. Every few seconds it looks for a batch with the
+status `approved` in its own mode, marks it `sent` before anything goes out (so a crash cannot send it twice), takes a
+last look at each order (`vet()`: live price within 2% of the approved price, size within the limit) and submits market
+orders; a flatten batch is sent reduce-only. Keys come from the environment (`HYPERLIQUID_TESTNET_PK`, `HYPERLIQUID_PK`,
+and `HYPERLIQUID_ACCOUNT_ADDRESS` for an agent wallet), never from a file. Real money is refused until `state.json`
+records a filled test-network order. For another venue, copy `livenode.py` and swap the adapter; `live.coin()` maps this
+app's symbols to the venue's. The live node's connection, order submission and fill handling have not been run against
+Hyperliquid by the author: treat the first test-network session as the test.
 
 **Stage 3, NautilusTrader.** `replay()` in `scanner/nautilus.py` takes the weights a rule produced and trades them
 inside a NautilusTrader simulated exchange: one market order per position change, filled at the next bar's open, in

@@ -289,6 +289,7 @@ async function show(tab) {
     Object.assign(CFG, {kind: "basket", markets: [INFO.handoff.market], basket: INFO.handoff.symbols}); save(); INFO.handoff = null;
     window.showTab("bbacktest"); return run();
   }
+  if (tab === "blive") return window.LIVE.show();          // its own page (static/live.js)
   if (tab === "bbacktest") $("#baOut").after($("#botCfg")); else $("#tab-" + tab).prepend($("#botCfg"));          // one settings card, moved to whichever tab is open
   drawCfg();
   if (tab === "bbacktest") { LABSEEN = ""; drawAgent(); pollDoom(); }

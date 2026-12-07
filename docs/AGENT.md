@@ -97,4 +97,5 @@ rest of the pipeline (the full backtest report and an order-by-order replay in N
 - **Report honestly.** Tell the person how many recipes you tried, how many passed, and what the final tests said.
   Most ideas fail. That is the expected result, not a problem to hide.
 
-Nothing here places an order, and nothing here is investment advice.
+You cannot place orders. Trading happens in a separate tab that only the person can use, one approved batch at a time.
+Nothing here is investment advice.

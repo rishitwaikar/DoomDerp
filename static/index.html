@@ -63,6 +63,7 @@ window.addEventListener("error", function (e) {
   <button role="tab" data-tab="market">Market</button>
   <button role="tab" data-tab="bbacktest" title="AI agents' hypotheses, and the pipeline: DoomBT, the backtest report, NautilusTrader">Backtest</button>
   <button role="tab" data-tab="bscreens">Screens</button>
+  <button role="tab" data-tab="blive" title="Orders worked out from a strategy, checked against your guard rails, sent only when you approve them">Live trader</button>
   <button role="tab" data-tab="calendar">Calendar</button>
   <button role="tab" data-tab="insiders">Insiders</button>
   <button role="tab" data-tab="value" title="A portfolio of stocks measured against plain cheapness and safety checks">Value</button>
@@ -128,6 +129,7 @@ window.addEventListener("error", function (e) {
 
   <!-- ================= BOT market: Screens, Backtest, DoomBT (static/bot.js, scanner/bots.py) ================= -->
   <section id="tab-bscreens" class="tab"><div class="card" id="botCfg"></div><div id="bsOut"></div></section>
+  <section id="tab-blive" class="tab"><div id="blOut"></div></section>
   <section id="tab-bbacktest" class="tab"><div id="baOut"></div><div id="bxOut"></div><div id="bbOut"></div><div id="bnOut"></div></section>
 
   <!-- ================= TELEVISION (static/tv.js, scanner/television.py) ================= -->
@@ -400,6 +402,7 @@ window.addEventListener("error", function (e) {
 <script src="/static/deschart.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/bot.js"></script>
+<script src="/static/live.js"></script>
 <script src="/static/value.js"></script>
 <script src="/static/obb.js"></script>
 <script src="/static/vol.js"></script>
