@@ -73,7 +73,7 @@ function showTab(t) {
   if (t === "credit") loadCredit();
   if (t === "portfolio") loadPortfolio();
   if (t === "calendar" && !CALDATA) loadCalendar();
-  if (MKT.bot && t !== "settings" && t !== "tv") window.BOT?.show(t);          // Bot market tabs (bot.js)
+  if (MKT.bot && t !== "settings" && t !== "tv") window.BOT?.show(t);          // DoomBot tabs (bot.js)
 }
 window.showTab = showTab;
 
@@ -87,7 +87,7 @@ async function loadResults() {
   $('[data-f="industry"]').innerHTML = `<option value="">All</option>` + inds.map(i => `<option${i === S.f.industry ? " selected" : ""}>${esc(i)}</option>`).join("");
   const g = S.data.generated;
   $("#genInfo").textContent = g ? `Last scan ${new Date(g).toLocaleString()} · ${S.rows.length.toLocaleString()} ${NOUN} · ${S.settings?.mock ? "demo data" : esc(MKT.source)}` : "No scan yet";
-  if (MKT.bot) $("#genInfo").textContent = "Rule-based bots on daily bars, across your other markets";
+  if (MKT.bot) $("#genInfo").textContent = "DoomBot: an AI agent proposes strategies, and each one is tested against shuffled histories";
   renderScreens(); renderMarket();
   if (INS.data && $("#tab-insiders").classList.contains("active")) renderInsiders();
   if (CALDATA) { renderCalendar(); renderEventStrip(); }
@@ -500,16 +500,20 @@ $("#tgSaveAll").onclick = async () => { const s = await api("/api/settings", {tg
   TGB.s = s.tg_schedules; TGB.c = s.tg_commands; tgBuild(); $("#tgMsg2").textContent = `Saved ${TGB.s.length} messages and ${TGB.c.length} commands`; setTimeout(() => $("#tgMsg2").textContent = "", 3000); };
 
 // ---- Markets menu: the server saves the choice and restarts on that market's own data
-$("#marketSel").innerHTML = (MKT.all.length ? MKT.all : [[MKT.id, MKT.name]]).map(([id, n]) => `<option value="${esc(id)}"${id === MKT.id ? " selected" : ""}>${esc(n)}</option>`).join("");
-$("#marketSel").onchange = async e => {
-  const id = e.target.value, r = await api("/api/market", {id}).catch(() => ({error: "The app is not answering."}));
-  if (r.error) { toast(r.error, 5000); e.target.value = MKT.id; return; }
-  e.target.disabled = true; toast("Switching market… (up to a minute with OpenBB as the data source)", 120000);
+$("#marketSel").innerHTML = (MKT.bot ? '<option selected disabled hidden>DoomBot</option>' : "") + (MKT.all.length ? MKT.all : [[MKT.id, MKT.name]]).filter(([id]) => id !== "bot").map(([id, n]) => `<option value="${esc(id)}"${id === MKT.id ? " selected" : ""}>${esc(n)}</option>`).join("");
+async function switchMarket(id) {
+  const sel = $("#marketSel"), r = await api("/api/market", {id}).catch(() => ({error: "The app is not answering."}));
+  if (r.error) { toast(r.error, 5000); if (!MKT.bot) sel.value = MKT.id; return; }
+  sel.disabled = $("#btnBot").disabled = true; toast("Switching market… (up to a minute with OpenBB as the data source)", 120000);
   for (let i = 0; i < 120; i++) { await new Promise(ok => setTimeout(ok, 1000));      // OpenBB takes most of a minute to load on some computers
     const s = await api("/api/settings").catch(() => null);
     if (s && s.markets?.id === id) return location.assign("/"); }
   toast("The app did not come back: start it again with python3 run.py.", 15000);
-};
+}
+$("#marketSel").onchange = e => switchMarket(e.target.value);
+if (!MKT.bot) try { localStorage.setItem("dd_last_market", MKT.id); } catch {}          // the 🤖 button returns here
+$("#btnBot").classList.toggle("primary", !!MKT.bot);
+$("#btnBot").onclick = () => { let back = "us"; try { back = localStorage.getItem("dd_last_market") || "us"; } catch {} switchMarket(MKT.bot ? back : "bot"); };
 if (MKT.bot) ["#btnScan", "#btnQuick", "#btnFull"].forEach(q => $(q).hidden = true);      // bots read the other markets' prices: nothing to scan here
 if (!US) {                                              // wording and buttons that only fit US stocks
   $("#btnQuick").hidden = true;

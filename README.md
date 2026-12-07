@@ -2,8 +2,8 @@
 
 *Support DoomTerminal:* donations in ETH or any ERC-20 token to `0xdBE933EB25EC9708f08e3B5c0a92B5F4b1e7671f`
 
-**An open-source market terminal that runs on your own computer.** Seven markets, rule-based bots with an honest
-backtest scorecard, an options designer, a 3D volatility surface, value analysis, a notes graph with an AI assistant,
+**An open-source market terminal that runs on your own computer.** Six markets, DoomBot (an AI agent proposes
+strategies and each one is tested against shuffled histories), an honest backtest scorecard, an options designer, a 3D volatility surface, value analysis, a notes graph with an AI assistant,
 about 1,100 data commands from some twenty public sources through OpenBB, and a built-in
 [Television](https://github.com/telepath-computer/television) where answers arrive as pages with charts. It opens in your
 browser, uses free data, and needs no account and no API key.
@@ -12,9 +12,9 @@ It only listens on `127.0.0.1`. Nothing in it can place a trade.
 
 ![Screens: every stock ranked, with the chart, daily moves and fundamentals of the one you click](docs/screens.png)
 
-| Volatility surface | Bot backtest scorecard | Notes graph |
+| Volatility surface | DoomBot backtest scorecard | Notes graph |
 |---|---|---|
-| ![Volatility](docs/volatility.png) | ![Bot backtest](docs/bot-backtest.png) | ![Notes](docs/notes.png) |
+| ![Volatility](docs/volatility.png) | ![DoomBot backtest](docs/bot-backtest.png) | ![Notes](docs/notes.png) |
 | **Value analysis** | **Options designer** | **OpenBB data** |
 | ![Value](docs/value.png) | ![Options](docs/options.png) | ![OpenBB](docs/openbb.png) |
 | **Market breadth** | **Commodities** | **Portfolio hedging** |
@@ -71,7 +71,7 @@ tried once, and the app starts without any that fail:
 |---|---|---|
 | [OpenBB](https://github.com/openbq-org/OpenBB) | the OpenBB tab, real Insiders and Credit data, another route for prices | 3.10 |
 | [edgartools](https://github.com/dgunning/edgartools) | financials, value ratios and insider trades from SEC filings | 3.11 |
-| [NautilusTrader](https://github.com/nautechsystems/nautilus_trader) | the NautilusTrader tab in the Bot market | 3.12 |
+| [NautilusTrader](https://github.com/nautechsystems/nautilus_trader) | the NautilusTrader tab in DoomBot | 3.12 |
 | [Television](https://github.com/telepath-computer/television) | the Television tab (an npm package, into `node_modules/`) | Node.js 22.12, not Python |
 
 Then it starts the app and opens **http://127.0.0.1:8765**.
@@ -102,17 +102,23 @@ benchmarks, and opens on demo data until you press **Load the real market**.
 | Crypto | the 150 most-traded USDT pairs | Binance public API |
 | Commodities | 28 futures (metals, energy, grains, softs, livestock) | Yahoo Finance |
 | Forex | 34 currency pairs | Yahoo Finance |
-| Bot | the price caches of the markets above | none of its own |
 
 Adding your own (another exchange, a watchlist, another crypto venue) is one entry in `scanner/markets.py`:
 [the guide](docs/SETUP.md#12-markets-the-menu-at-the-top-and-adding-your-own) walks through it.
 
-## The Bot market
+## DoomBot
 
-![Bot screens: what each rule would hold today](docs/bot-screens.png)
+![DoomBot's Agent tab: hypotheses from an AI agent, each with its DoomBT verdict](docs/agent.png)
 
-Bot runs rule-based strategies on the daily prices of the markets you tick. **All backtesting lives here**, so every
-strategy from every market faces the same tests. No orders are ever placed.
+The 🤖 button at the top right opens DoomBot (press it again to go back to your market). It runs rule-based strategies
+on the daily prices of the markets you tick. **All backtesting lives here**, so every strategy from every market faces
+the same tests. No orders are ever placed.
+
+- **Agent** lets an AI agent do the research. Open this folder in Claude Cowork, Claude Code or any agent that can write
+  files and tell it to read [`docs/AGENT.md`](docs/AGENT.md). It writes each idea as a small recipe file into an inbox;
+  DoomBot runs it through DoomBT and writes the verdict to an outbox. The agent never runs code here and needs no key.
+  The newest 15% of the price history is locked: nothing is reported on it until a recipe that passed is sent for its one
+  final test, and only five final tests run per 30 days, so an agent that keeps trying cannot fit the test data.
 
 - **Eight rules:** z-score mean reversion, pairs trading, moving-average crossover, time-series momentum,
   cross-sectional momentum, stocks near one-year highs, the benchmark above its 200-bar average, and buy-and-hold of a
@@ -137,17 +143,17 @@ The US stock market has every tab. Other markets show the ones their data suppor
 |---|---|---|---|
 | **Television** | Television's own interface with a chat box: answers become pages with charts from the scan. Needs Node.js; hide it in Settings → Tabs. | all | the scan, your AI provider |
 | **Notes** | Your Markdown notes as a 3D graph. Search, add notes, keep a watchlist, and ask an AI model about your notes, the scan or the web, with your own API key. | all | local files |
-| **Screens** | **Ranks**: every symbol ranked 1–99 on returns over 1, 3, 6, 12 months, 12-1 momentum and dollar volume. **Stage Analysis**: the four-stage cycle on daily bars. Click a row for its chart, daily moves and fundamentals. | all but Bot | Yahoo, Binance |
-| **Market** | The benchmarks against their moving averages, the volatility index, breadth, and groups. | all but Bot | Yahoo, Binance |
-| **Calendar** | CPI, jobs, FOMC, holidays, and earnings of your top stocks. | all but Bot | schedules in `scanner/events.py`, Yahoo |
-| **Value** | A list of stocks against six plain cheapness and safety checks, with a sample portfolio (an example, not a recommendation). **Backtest on Bot** tests the list as an equal-money basket. | US, UK, India | Yahoo; SEC filings on US |
+| **Screens** | **Ranks**: every symbol ranked 1–99 on returns over 1, 3, 6, 12 months, 12-1 momentum and dollar volume. **Stage Analysis**: the four-stage cycle on daily bars. Click a row for its chart, daily moves and fundamentals. | all markets | Yahoo, Binance |
+| **Market** | The benchmarks against their moving averages, the volatility index, breadth, and groups. | all markets | Yahoo, Binance |
+| **Calendar** | CPI, jobs, FOMC, holidays, and earnings of your top stocks. | all markets | schedules in `scanner/events.py`, Yahoo |
+| **Value** | A list of stocks against six plain cheapness and safety checks, with a sample portfolio (an example, not a recommendation). **Backtest on DoomBot** tests the list as an equal-money basket. | US, UK, India | Yahoo; SEC filings on US |
 | **Options** | Position designer: pick a strategy, edit the legs, see the payoff, break-evens, chance of profit and Greeks. | US | Yahoo option chains |
 | **Volatility** | A map of the most-traded stocks coloured by how much each has moved lately, by sector. On the US market, also one stock's implied-volatility surface in 3D with its term structure and skew. | US, UK, India | the scan's prices; Yahoo option chains |
-| **Portfolio** | Type in your positions; get the beta-weighted delta and ways to hedge it. | all but Bot | Yahoo |
-| **OpenBB** | Lists and runs every command of the OpenBB packages on your computer. Without any key: the SEC, the CFTC, the US Treasury, Federal Reserve banks, the ECB, the IMF, the OECD, FINRA, Deribit, TMX, Fama-French, USDA and JODI. Results are a table, a chart and a CSV; option surfaces are drawn in 3D. | all but Bot, with OpenBB as the data source | OpenBB |
+| **Portfolio** | Type in your positions; get the beta-weighted delta and ways to hedge it. | all markets | Yahoo |
+| **OpenBB** | Lists and runs every command of the OpenBB packages on your computer. Without any key: the SEC, the CFTC, the US Treasury, Federal Reserve banks, the ECB, the IMF, the OECD, FINRA, Deribit, TMX, Fama-French, USDA and JODI. Results are a table, a chart and a CSV; option surfaces are drawn in 3D. | all markets, with OpenBB as the data source | OpenBB |
 | **Insiders** *(hidden by default)* | Company insiders' open-market purchases and sales. Example trades until the data source is OpenBB or an SEC identity is saved in Settings. | US | example data, or SEC filings through OpenBB or edgartools |
 | **Credit** *(hidden by default)* | One company's textbook credit ratios, plus market gauges. Example figures until the data source is OpenBB with your own free FRED key. | US | Yahoo, or FRED through OpenBB |
-| **Search** | One ticker: financials, estimates, headlines, short interest, holders, analyst changes. With an SEC identity saved in Settings, financials come from company filings (8 to 12 quarters). | all but Bot | Yahoo; SEC filings on US |
+| **Search** | One ticker: financials, estimates, headlines, short interest, holders, analyst changes. With an SEC identity saved in Settings, financials come from company filings (8 to 12 quarters). | all markets | Yahoo; SEC filings on US |
 
 Tabs can be shown or hidden in **Settings → Tabs**.
 
@@ -234,14 +240,15 @@ prices from a broker or data service.
 run.py                 launcher (creates .venv, installs requirements, starts app.py)
 app.py                 local web server and every /api route
 scanner/
-  markets.py           the Markets menu: US, UK and Indian stocks, crypto (Binance), commodities, forex, Bot; add your own here
+  markets.py           the Markets menu: US, UK and Indian stocks, crypto (Binance), commodities, forex; add your own here
   sources.py           Nasdaq stock list, Yahoo prices / fundamentals / option chains, optional OpenBB prices, mock data
   engine.py            the scan: download, cache, metrics, settings
   metrics.py           one row of figures per stock, percentile ranks, index and VIX summaries
   stage.py             stage analysis on daily bars (thresholds at the top of the file)
   breadth.py           share of stocks above their moving averages
-  quant.py             the Bot market's maths: returns, volatility, significance, regression, risk, backtest honesty
-  bots.py              the Bot market: eight rule-based bots, and their backtest engine
+  quant.py             DoomBot's maths: returns, volatility, significance, regression, risk, backtest honesty
+  bots.py              DoomBot: eight rule-based bots, and their backtest engine
+  lab.py               DoomBot's Agent tab: recipes from an AI agent, the locked bars and the final tests
   doombt.py            DoomBT: sweep, permutation tests and walk-forward on top of the bots' engine
   nautilus.py          NautilusTrader's example strategy on a cached symbol (optional)
   value.py             the Value tab: six checks and the sample portfolios
@@ -260,7 +267,7 @@ scanner/
   television.py        sends a screen or the live app to Television through its tv command (optional)
 static/                the dashboard: plain HTML, CSS and JavaScript, no build step (two themes, fonts/)
 docs/SETUP.md          connecting data sources yourself, and every extension recipe
-docs/bot-notes/        the Bot market's starter notes (copied into vault-bot/ on first use)
+docs/bot-notes/        DoomBot's starter notes (copied into vault-bot/ on first use)
 vault/                 your notes (git-ignored except the two starter notes)
 tests/selfcheck.sh     offline self-checks of the maths
 ```
@@ -293,14 +300,14 @@ your keys and tokens).
 **DoomTerminal would not have been possible without:**
 
 - **[OpenVibes](https://openvibes.si) and Khairallah AL-Awady ([@eng_khairallah1](https://x.com/eng_khairallah1))**, whose [Quant Math reference](https://openvibes.si/quant-math) is the
-  backbone of the Bot market: which formulas a trading bot needs, in what order, and when it uses each one. The 70 quant
+  backbone of DoomBot: which formulas a trading bot needs, in what order, and when it uses each one. The 70 quant
   notes, `scanner/quant.py` and `scanner/bots.py` follow its structure and numbering; the wording and code were written
   for this project, and every note links back to the entry it follows. Read the original for the derivations.
 - **[OpenBB](https://github.com/openbq-org/OpenBB)**, the open data platform behind the optional data source, the real Credit gauges and the Insiders tab.
 - **[EvilCharts](https://github.com/legions-developer/evilcharts)**, whose look the default theme is modelled on.
 - **The authors of the papers** these methods come from, among them Kelly, Thorp, Engle, the RiskMetrics group, Rockafellar and
   Uryasev, Gatev, Goetzmann and Rouwenhorst, Moskowitz, Ooi and Pedersen, Avellaneda and Stoikov, Cont, Kukanov and Stoikov,
-  Bouchaud, Lo, and Bailey and López de Prado. The Bot market's "Further reading" note lists them.
+  Bouchaud, Lo, and Bailey and López de Prado. DoomBot's "Further reading" note lists them.
 
 This project also stands on:
 
@@ -309,8 +316,8 @@ This project also stands on:
 - [three.js](https://threejs.org/) and [3d-force-graph](https://github.com/vasturiano/3d-force-graph) (MIT) for the Notes graph;
   their licences are in [`static/notes/vendor/LICENSES.txt`](static/notes/vendor/LICENSES.txt).
 - [edgartools](https://github.com/dgunning/edgartools) (MIT) by Dwight Gunning, which reads company filings from the SEC's EDGAR system for the Search tab's deeper financials, the Value tab's ratios and, without OpenBB, the Insiders tab. It is optional: `run.py` installs it from PyPI on your computer, no copy is in this repository, and it only runs once you save your own SEC identity in Settings.
-- [NautilusTrader](https://github.com/nautechsystems/nautilus_trader) (LGPL-3.0) by Nautech Systems, behind Markets → Bot → NautilusTrader. Optional and installed by `run.py` the same way; DoomTerminal calls it and includes none of its code.
-- [mcpt](https://github.com/neurotrader888/mcpt) (MIT) by neurotrader888: the Monte Carlo permutation tests that Markets → Bot → DoomBT follows. The method only; none of its code is included.
+- [NautilusTrader](https://github.com/nautechsystems/nautilus_trader) (LGPL-3.0) by Nautech Systems, behind DoomBot → NautilusTrader. Optional and installed by `run.py` the same way; DoomTerminal calls it and includes none of its code.
+- [mcpt](https://github.com/neurotrader888/mcpt) (MIT) by neurotrader888: the Monte Carlo permutation tests that DoomBot → DoomBT follows. The method only; none of its code is included.
 - [Television](https://github.com/telepath-computer/television) (MIT) by Telepath, the agent-facing display that DoomTerminal can send its screens to. Optional, not bundled: `run.py` installs it from npm into this folder when Node.js is present.
 - Nasdaq's public stock screener for the list of US stocks.
 - OpenBB (above), which can be chosen as the price source. It is optional: `run.py` installs it from PyPI on your computer, no copy is in this repository, and its licence is in its own repository.

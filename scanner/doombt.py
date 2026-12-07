@@ -1,4 +1,4 @@
-"""DoomBT (Bot market > DoomBT): is an optimised rule finding a real pattern, or fitting noise?
+"""DoomBT (DoomBot > DoomBT): is an optimised rule finding a real pattern, or fitting noise?
 
 Four steps, after the Monte Carlo permutation tests published by neurotrader888 (github.com/neurotrader888/mcpt, MIT licence;
 the method only, none of its code is used here):
@@ -136,13 +136,15 @@ def _dates(idx):
     return [idx[k].strftime("%Y-%m-%d") for k in i]
 
 
-def plan(kind, mids, params, sweep, train_pct=80, step=21, perms=200):
-    """Check the request and load the prices; raises ValueError with a plain message. Returns what run() needs."""
+def plan(kind, mids, params, sweep, train_pct=80, step=21, perms=200, hold=0.0):
+    """Check the request and load the prices; raises ValueError with a plain message. Returns what run() needs.
+    `hold`: the share of the newest bars to leave out altogether (scanner/lab.py keeps them for one final test)."""
     names, combos = grid(kind, params, sweep)
     perms, step = int(_num(perms, 200, 20, MAX_PERMS)), int(_num(step, 21, 5, 252))
     if len(combos) * (2 * perms + 1) > MAX_RUNS:
         raise ValueError(f"{len(combos)} combinations x {perms} shuffles x 2 tests is {len(combos) * 2 * perms:,} backtests; the limit is {MAX_RUNS:,}. Use fewer steps or fewer shuffles.")
     close, pn = prices(kind, mids, combos[0])
+    close = close.iloc[: len(close) - int(len(close) * hold)]
     warm, train = max(bots._warmup(kind, p) for p in combos), int(len(close) * _num(train_pct, 80, 30, 90) / 100)
     if train - warm < 100 or len(close) - train < max(40, step):
         raise ValueError(f"Not enough history: {len(close)} bars, of which the longest lookback uses {warm} before the first trade. Download 10 years of history on the Backtest tab, or sweep shorter lookbacks.")

@@ -1,5 +1,5 @@
 /* Value tab (scanner/value.py): a list of stocks against six plain cheapness and safety checks, and a button that sends the
-   list to the Bot market to be backtested as an equal-money basket. Stock markets only (US, UK, India). */
+   list to DoomBot to be backtested as an equal-money basket. Stock markets only (US, UK, India). */
 (() => {
 "use strict";
 const {$, $$, api, esc, num, pct, stat, toast, MKT} = window.APP;
@@ -35,7 +35,7 @@ function show() {
   $("#valBacktest").onclick = async () => {
     const r = await api("/api/value/backtest", {tickers: typed()}).catch(() => ({error: "The app is not answering."}));
     if (r.error) return toast(r.error, 5000);
-    toast("Opening the Bot market to backtest this portfolio…", 20000);
+    toast("Opening DoomBot to backtest this portfolio…", 20000);
     for (let i = 0; i < 120; i++) { await new Promise(ok => setTimeout(ok, 1000));
       const s = await api("/api/settings").catch(() => null);
       if (s && s.markets?.id === "bot") return location.assign("/?tab=bbacktest"); }

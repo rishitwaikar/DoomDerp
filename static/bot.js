@@ -1,4 +1,4 @@
-/* Bot market (scanner/bots.py): Screens, Backtest and DoomBT (scanner/doombt.py) for rule-based bots on daily bars.
+/* DoomBot (scanner/bots.py): Screens, Backtest and DoomBT (scanner/doombt.py) for rule-based bots on daily bars.
    The rules and statistics follow the Quant Math reference by Khairallah AL-Awady at OpenVibes (openvibes.si/quant-math). */
 (() => {
 "use strict";
@@ -74,6 +74,32 @@ function drawScreen(r) {
         ${pair ? `<td>${num(x.corr, 2)}</td><td>${num(x.beta, 2)}</td><td>${num(x.df, 2)}</td><td>${num(x.half_life, 1)}</td>` : `<td>${px(x.price)}</td><td>${x.vol == null ? "–" : x.vol + "%"}</td>`}
         <td>${x.weight ? pct(x.weight, 1) : "–"}${pair && x.weight_x ? ` / ${pct(x.weight_x, 1)}` : ""}</td><td class="l muted" style="white-space:normal">${esc(x.why)}</td></tr>`).join("") || `<tr><td class="l muted" colspan="9">${pair ? "No pair passes the correlation, stationarity and half-life tests right now." : "Nothing to show."}</td></tr>`}</tbody></table></div></div>${CREDIT}`;
   $("#bsBack").onclick = () => { window.showTab("bbacktest"); run(); };          // same settings card, so the backtest runs on what was screened
+}
+
+// ---------------------------------------------------------------- Agent (scanner/lab.py): an AI agent's hypotheses, each put through DoomBT
+let LABT = null;
+async function drawAgent() {
+  clearTimeout(LABT);
+  const s = await api("/api/bot/lab").catch(() => null);
+  if (!s || TAB !== "bagent") return;
+  const n2 = v => v == null ? "–" : num(v, 2), pv = v => v == null ? "–" : num(v * 100, 1) + "%", passed = s.runs.filter(r => r.status === "passed"), won = s.runs.filter(r => r.final && r.final.pass);
+  const state = r => r.final ? (r.final.pass ? '<span class="tag g">Passed the final test</span>' : '<span class="tag r">Failed the final test</span>')
+    : r.status === "passed" ? '<span class="tag b">Passed DoomBT</span>' : `<span class="tag r">Failed step ${r.stage}</span>`;
+  const keep = $("#baRun") ? $("#baRun").dataset.id : "";
+  $("#baOut").innerHTML = `<div class="card"><h3>Agent <span class="muted">· an AI agent proposes strategies, DoomBot tests them</span></h3>
+    <div class="mstats">${stat("Hypotheses tested", s.tested, s.running ? `running: ${esc(s.running)}` : s.queued ? `${s.queued} waiting` : "none waiting")}${stat("Passed DoomBT", passed.length, "all four steps")}${stat("Passed the final test", won.length, "on bars nothing had seen")}${stat("Final tests left", `${s.slots} of ${s.of}`, `per ${s.days} days`)}</div>
+    <p class="hint" style="max-width:none;margin-top:10px"><b>To connect an agent:</b> open this folder in Claude Cowork, Claude Code or any agent that can write files, and tell it: <code>Read docs/AGENT.md, then research trading strategies with DoomBot.</code> It writes each idea as a small recipe file into <code>${esc(s.inbox)}</code> and reads the verdict from <code>${esc(s.outbox)}</code>. It never runs code here and needs no key.</p>
+    <p class="hint" style="max-width:none">Every recipe is swept, shuffle-tested and walked forward by DoomBT on the history <b>without its newest ${num(s.hold * 100, 0)}% of bars</b>. Those are locked: nothing is ever reported on them until a recipe that passed is sent for its one final test, and only ${s.of} final tests run per ${s.days} days. An agent that reads results and tries again would otherwise fit the test data by trial and error.</p></div>
+    <div class="card"><h3>Hypotheses <span class="muted">· newest first · click one for its full DoomBT result</span></h3>
+    <div class="tablewrap" style="max-height:520px"><table class="grid"><thead><tr><th class="l">Id</th><th class="l">Idea</th><th class="l">Rule</th><th class="l">Markets</th><th class="l">Result</th><th title="Profit factor of the best settings in-sample">In-sample</th><th title="In-sample permutation test: 1% or less passes">p</th><th title="Profit factor walking forward">Walk-fwd</th><th title="Walk-forward permutation test: 5% or less passes">p</th><th class="l">Final test</th></tr></thead><tbody>
+    ${s.runs.map(r => `<tr data-run="${esc(r.id)}" style="cursor:pointer"><td class="l"><span class="tk">${esc(r.id)}</span>${r.demo && r.demo.length ? ' <span class="tag r">demo</span>' : ""}</td><td class="l muted" style="white-space:normal;min-width:220px">${esc(r.idea)}</td><td class="l">${esc((INFO.kinds.find(k => k.id === r.kind) || {}).name || r.kind)}</td><td class="l muted">${r.markets.map(esc).join(", ")}</td><td class="l">${state(r)}</td>
+      <td>${n2(r.pf_in)}</td><td>${pv(r.p_in)}</td><td>${n2(r.pf_wf)}</td><td>${pv(r.p_wf)}</td><td class="l">${r.final ? `profit factor ${n2(r.final.pf)}, p ${pv(r.final.p)} <span class="muted">(needs ${pv(r.final.mark)})</span>` : r.status === "passed" ? `<button class="btn sm" data-final="${esc(r.id)}"${s.slots ? "" : " disabled"} title="Uses one of the ${s.of} final tests: walks forward into the locked bars, once">Run final test</button>` : ""}</td></tr>`).join("")
+      || '<tr><td class="l muted" colspan="10">Nothing tested yet. Connect an agent as described above, or drop a recipe file into the inbox yourself.</td></tr>'}</tbody></table></div></div><div id="baRun" data-id="${esc(keep)}"></div>${CREDIT}`;
+  const open = async id => { const r = await api("/api/bot/lab?id=" + encodeURIComponent(id)).catch(() => null); if (r && !r.error && TAB === "bagent") { $("#baRun").dataset.id = id; drawDoom(r, $("#baRun")); } };
+  $$("#baOut [data-run]").forEach(tr => tr.onclick = e => { if (!e.target.closest("button")) open(tr.dataset.run).then(() => $("#baRun").scrollIntoView({behavior: "smooth", block: "start"})); });
+  $$("#baOut [data-final]").forEach(b => b.onclick = async () => { b.disabled = true; const r = await api("/api/bot/lab", {final: b.dataset.final}).catch(e => ({error: String(e)})); toast(r.error || "Final test queued"); drawAgent(); });
+  if (keep) open(keep);
+  if (s.running || s.queued) LABT = setTimeout(drawAgent, 4000);
 }
 
 // ---------------------------------------------------------------- NautilusTrader
@@ -218,10 +244,10 @@ function heat(r) {                                   // profit factor of every c
   return `<div class="tablewrap" style="max-height:none;margin-top:8px"><table class="grid"><thead><tr><th class="l">${esc(INFO.labels[a] || a)}${b ? ` ↓ · ${esc(INFO.labels[b] || b)} →` : ""}</th>${b ? bs.map(y => `<th style="text-align:center">${y}</th>`).join("") : '<th style="text-align:center">Profit factor</th>'}</tr></thead>
     <tbody>${as.map(x => `<tr><td class="l">${x}</td>${bs.map(y => cell(x, y)).join("")}</tr>`).join("")}</tbody></table></div>`;
 }
-function drawDoom(r) {
+function drawDoom(r, out = $("#bxOut")) {                 // also draws an agent's run in the Agent tab
   const i = r.insample, w = r.walk, lab = p => Object.entries(p).map(([k, v]) => `${esc(INFO.labels[k] || k)} ${v}`).join(", "), pv = p => num(p * 100, 1) + "%", red = "#d03b3b";
   const sec = (n, title, sub) => `<h4 style="margin:18px 0 6px">${n} · ${title} <span class="muted">· ${sub}</span></h4>`;
-  $("#bxOut").innerHTML = `<div class="card"><h3>${esc(r.name)} <span class="muted">· in-sample ${esc(r.from)} to ${esc(r.split)}, walk-forward to ${esc(r.to)} · ${r.symbols} symbol${r.symbols === 1 ? "" : "s"} with a full history · ${r.perms} shuffles per test · ${r.seconds}s</span></h3>${demoNote(r.demo)}
+  out.innerHTML = `<div class="card"><h3>${esc(r.name)} <span class="muted">· in-sample ${esc(r.from)} to ${esc(r.split)}, walk-forward to ${esc(r.to)} · ${r.symbols} symbol${r.symbols === 1 ? "" : "s"} with a full history · ${r.perms} shuffles per test · ${r.seconds}s</span></h3>${demoNote(r.demo)}
     <h4 style="margin:4px 0 6px">${r.qualifies ? '<span class="tag g">Passes all four steps</span>' : `<span class="tag r">Does not pass</span> <span class="muted">${r.checks.filter(c => !c.pass).length} of ${r.checks.length} checks failed</span>`}</h4>
     <ul class="checks" style="margin:0 0 12px">${r.checks.map(c => `<li><span class="${c.pass ? "ok" : "no"}">${c.pass ? "✓" : "✗"}</span>${esc(c.name)} <span class="muted">· ${esc(c.detail)}</span></li>`).join("")}</ul>
     <div class="mstats">${stat("Best in-sample settings", Object.values(i.params).join(" / "), `${Object.keys(i.params).map(k => esc(INFO.labels[k] || k)).join(" / ")} · profit factor ${num(i.pf, 2)}`)}${stat("In-sample p-value", pv(i.p), "1% or less passes", i.p <= 0.01 ? "--good" : "--bad")}${stat("Walk-forward profit factor", num(w.pf, 2), `${w.total >= 0 ? "+" : ""}${num(w.total, 1)}% on unseen bars`, w.pf > 1 ? "--good" : "--bad")}${stat("Walk-forward p-value", pv(w.p), "5% or less passes", w.p <= 0.05 ? "--good" : "--bad")}</div>
@@ -237,10 +263,10 @@ function drawDoom(r) {
     <ul class="checks" style="margin:10px 0"><li><span class="unk">◆</span>This is DoomBT run number ${r.runs} of this rule on this computer. The walk-forward bars are only unseen once: if you change the rule because of what you saw here and run again, steps 3 and 4 become a second round of fitting, and the best of several runs is flattered.</li>
       <li><span class="unk">◆</span>A shuffle keeps each symbol's overall rise or fall, so a rule that is simply long a rising market also makes money on the shuffles. Passing means the rule's timing added something on top of that.</li></ul>
     <p class="hint" style="max-width:none">What this still flatters: today's symbol list with a full history only (no delisted names), closing prices with no spread, and the trade from one set of settings to the next at each re-pick is not charged. The pass marks are 1% in-sample and 5% walk-forward. Method after the Monte Carlo permutation tests published by <a href="https://github.com/neurotrader888/mcpt" target="_blank" rel="noopener">neurotrader888</a> (MIT licence); none of that code is used here.</p></div>${CREDIT}`;
-  fan($("#bx1"), {d: i.d, grey: i.others, lines: [{pts: i.curve, color: red}]});
-  fan($("#bx2"), {d: i.d, grey: i.perm_curves, lines: [{pts: i.curve, color: red}]}); hist($("#bx2h"), i.perm_pf, i.pf);
-  fan($("#bx3"), {d: w.d, grey: [], lines: [{pts: w.fixed.curve, color: getComputedStyle(document.documentElement).getPropertyValue("--ink").trim(), w: 1.5}, {pts: w.curve, color: red}], h: 260});
-  fan($("#bx4"), {d: w.d, grey: w.perm_curves, lines: [{pts: w.curve, color: red}]}); hist($("#bx4h"), w.perm_pf, w.pf);
+  fan(out.querySelector("#bx1"), {d: i.d, grey: i.others, lines: [{pts: i.curve, color: red}]});
+  fan(out.querySelector("#bx2"), {d: i.d, grey: i.perm_curves, lines: [{pts: i.curve, color: red}]}); hist(out.querySelector("#bx2h"), i.perm_pf, i.pf);
+  fan(out.querySelector("#bx3"), {d: w.d, grey: [], lines: [{pts: w.fixed.curve, color: getComputedStyle(document.documentElement).getPropertyValue("--ink").trim(), w: 1.5}, {pts: w.curve, color: red}], h: 260});
+  fan(out.querySelector("#bx4"), {d: w.d, grey: w.perm_curves, lines: [{pts: w.curve, color: red}]}); hist(out.querySelector("#bx4h"), w.perm_pf, w.pf);
 }
 
 async function show(tab) {
@@ -250,7 +276,7 @@ async function show(tab) {
     Object.assign(CFG, {kind: "basket", markets: [INFO.handoff.market], basket: INFO.handoff.symbols}); save(); INFO.handoff = null;
     window.showTab("bbacktest"); return run();
   }
-  const own = {bnautilus: drawNautilus}[tab];
+  const own = {bnautilus: drawNautilus, bagent: drawAgent}[tab];
   $("#botCfg").hidden = !!own;
   if (own) return own();
   $("#tab-" + tab).prepend($("#botCfg"));          // one settings card, moved to whichever Bot tab is open

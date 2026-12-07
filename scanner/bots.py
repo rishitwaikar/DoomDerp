@@ -1,4 +1,4 @@
-"""The Bot market (Markets menu > Bot): rule-based bots on daily bars, across the markets you tick.
+"""DoomBot (the 🤖 button at the top right): rule-based bots on daily bars, across the markets you tick.
 
   Screens        what each bot would hold or is watching today
   Backtest       the bot's rule replayed on the cached history, with the statistics that say how much to believe it
@@ -514,7 +514,7 @@ HANDOFF = os.path.join(DIR, "handoff.json")
 
 
 def handoff(mid, symbols):
-    """The Value tab's Backtest button: leave the portfolio where the Bot market finds it once (info below)."""
+    """The Value tab's Backtest button: leave the portfolio where DoomBot finds it once (info below)."""
     os.makedirs(DIR, exist_ok=True)
     with open(HANDOFF, "w") as f:
         json.dump({"market": mid, "symbols": clean("basket", {"basket": symbols})["basket"]}, f)

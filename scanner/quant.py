@@ -1,10 +1,10 @@
-"""The maths the Bot market's bots are built from: returns, volatility, significance, co-movement, regression,
+"""The maths DoomBot's bots are built from: returns, volatility, significance, co-movement, regression,
 stationarity, performance, sizing, risk and backtest honesty.
 
 Plain numpy / pandas, written for this project. The selection of formulas and the question each one answers for a
 trading bot follow the "Quant Math" reference by Khairallah AL-Awady at OpenVibes (https://openvibes.si/quant-math),
 which is the place to read the derivations. Each function names the numbered entry there it corresponds to; the same
-entries are notes in the Bot market's Notes tab (docs/bot-notes/). The formulas themselves are standard.
+entries are notes in DoomBot's Notes tab (docs/bot-notes/). The formulas themselves are standard.
 
 Conventions: "returns" are simple per-bar returns unless a name says log; `year` is bars per year.
 """

@@ -314,7 +314,7 @@ is loaded after it and only overrides colours, fonts and corner shapes. The Note
 
 ## 9. Backtest strategies
 
-Backtests for every market live in one place: **Markets menu → Bot → Backtest**, so each strategy is put through
+Backtests for every market live in one place: **DoomBot → Backtest**, so each strategy is put through
 the same tests (significance, the honest range of its Sharpe ratio, how many variants were tried, costs). The two
 strategies that used to sit in each market's own Backtest tab are bots there now: "Near one-year highs" and
 "Benchmark above its 200-bar average". Tick the market you want to test them on.
@@ -568,10 +568,10 @@ numeric column and a CSV download; a result with `strike`, `dte` and `implied_vo
 
 **Check it:** `python -m scanner.obbx` passes (it tests the listing and the table conversion on a stand-in, offline).
 
-## 14. The Bot market: add a bot
+## 14. DoomBot: add a bot
 
-**What exists.** Markets menu → **Bot** runs rule-based bots on daily bars from the price caches of the other
-markets (it downloads nothing itself). Tabs: **Screens** (what each bot would hold today), **Backtest**, **DoomBT** (see below)
+**What exists.** **DoomBot** (the 🤖 button at the top right) runs rule-based bots on daily bars from the price caches of the other
+markets (it downloads nothing itself). Tabs: **Agent** (an AI agent's hypotheses, see below), **Screens** (what each bot would hold today), **Backtest**, **DoomBT** (see below)
 and **Notes** (98 notes on the maths, seeded from
 `docs/bot-notes/` into `vault-bot/`).
 
@@ -610,7 +610,15 @@ with a flat cost, which is optimistic. Sections 13 to 15 of the reference (order
 need live exchange feeds or option data the bots do not have, so they are notes only; NautilusTrader
 is the open-source project to look at for real execution and market making. Nothing here places an order.
 
-**DoomBT: is an optimised rule real, or fitted noise?** Markets menu → Bot → **DoomBT** (`scanner/doombt.py`) puts a
+**Agent: let an AI agent do the research.** `scanner/lab.py` watches `data/bot/lab/inbox/` while the app runs. An agent
+(Claude Cowork, Claude Code, anything that can write a file in this folder) reads [`docs/AGENT.md`](AGENT.md), writes
+recipes there, and reads verdicts from `data/bot/lab/outbox/`. A recipe is data, never code: one rule, markets, and
+the settings to sweep. Each goes through DoomBT on the history without its newest 15% of bars (`HOLD`). Those bars
+are only used by a final test, which a recipe that passed can be sent for once; `SLOTS` (5) final tests run per
+`WINDOW` (30 days) and share a 5% pass mark. `data/bot/lab/ledger.json` is the record of every try. To start: tell
+your agent "Read docs/AGENT.md, then research trading strategies with DoomBot."
+
+**DoomBT: is an optimised rule real, or fitted noise?** DoomBot → **DoomBT** (`scanner/doombt.py`) puts a
 rule through four steps, after the Monte Carlo permutation tests published by
 [neurotrader888](https://github.com/neurotrader888/mcpt):
 

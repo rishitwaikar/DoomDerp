@@ -1,4 +1,4 @@
-"""Bot market > NautilusTrader tab: run a rule inside the NautilusTrader engine (optional package, installed by run.py when it can).
+"""DoomBot > NautilusTrader tab: run a rule inside the NautilusTrader engine (optional package, installed by run.py when it can).
 
 NautilusTrader (https://nautilustrader.io, LGPL-3.0) is an event-driven trading engine: the same strategy code runs in a
 backtest and live. This module does the smallest real thing with it: it feeds one symbol's cached daily bars into a

@@ -62,7 +62,7 @@ AUTO_DEMO = ("SCANNER_MOCK" not in os.environ and "--check" not in sys.argv and 
 if AUTO_DEMO:
     os.environ["SCANNER_MOCK"] = "1"              # read by scanner/sources.py when it is imported below
 
-from scanner import assistant, bots, credit, doombt, events, filings, markets, metrics, obbdata, obbx, portfolio, research, sources, stage, television, value  # noqa: E402
+from scanner import assistant, bots, credit, doombt, events, filings, lab, markets, metrics, obbdata, obbx, portfolio, research, sources, stage, television, value  # noqa: E402
 from scanner import engine as eng  # noqa: E402
 from scanner import insiders as insidersmod  # noqa: E402
 from scanner import options as optmod  # noqa: E402
@@ -90,16 +90,18 @@ if sources.OPENBB:
 filings.use(eng.load_settings().get("edgar_identity"), os.path.join(HERE, "data"))
 if eng.load_settings().get("tv_autostart") and television.exe():
     threading.Thread(target=lambda: television.serve() if True else None, daemon=True).start()      # Settings > Television: start it with the app
+if "--check" not in sys.argv:
+    threading.Thread(target=lab.watch, daemon=True).start()          # DoomBot > Agent: recipes an AI agent drops into data/bot/lab/inbox/
 signal.signal(signal.SIGINT, quit_now)               # again: OpenBB installs its own Ctrl+C handler when it loads
 ENGINE = eng.Engine()
-BOT = markets.CUR_ID == "bot"                        # the Bot market reads the other markets' caches: nothing to scan
+BOT = markets.CUR_ID == "bot"                        # DoomBot reads the other markets' caches: nothing to scan
 if not ENGINE.results and not BOT:                   # prices on disk but no results: compute them, no full download; demo: make the demo market
     ENGINE.start("cached") if ENGINE.prices else sources.MOCK and ENGINE.start("full")
 US, BENCH = markets.CUR_ID == "us", sources.BENCHMARKS[0]
 VDIR = os.path.join(HERE, "vault" if US else "vault-" + markets.CUR_ID)      # Notes tab: a folder of Markdown notes, one per market
 NEW_VAULT = not os.path.isdir(VDIR)
 VAULT = Vault(VDIR)
-if BOT:                                              # the Bot market's notes ship in docs/bot-notes/: copy in any that are missing
+if BOT:                                              # DoomBot's notes ship in docs/bot-notes/: copy in any that are missing
     SEED = os.path.join(HERE, "docs", "bot-notes")
     for root, _, files in os.walk(SEED):
         for f in files:
@@ -377,8 +379,10 @@ class Handler(BaseHTTPRequestHandler):
                                                     for i, r in (d.iterrows() if len(d) else [])]})
             if u.path == "/api/portfolio":
                 return self._send(200, Host.portfolio())
-            if u.path == "/api/bot/info":                     # Bot market (scanner/bots.py)
+            if u.path == "/api/bot/info":                     # DoomBot (scanner/bots.py)
                 return self._send(200, dict(bots.info(), doombt={"ranges": doombt.RANGES, "max_perms": doombt.MAX_PERMS}))
+            if u.path == "/api/bot/lab":                      # DoomBot > Agent: the hypotheses tested so far, or one full result (scanner/lab.py)
+                return self._send(200, (lab.run_of(q.get("id")) or {"error": "No such run."}) if q.get("id") else lab.status())
             if u.path == "/api/bot/doombt":                   # progress and result of a DoomBT run (scanner/doombt.py)
                 return self._send(200, doombt.status())
             if u.path == "/api/obb/catalog":                  # OpenBB tab (scanner/obbx.py)
@@ -577,13 +581,13 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, dict(value.payload(ts, rows, fund), sample=value.SAMPLE.get(MARKET, []), sec=sorted(t for t in sec if sec[t]), sec_error=sec_error))
                 if ENGINE.status["running"]:
                     return self._send(200, {"error": "A scan is running: press Stop first."})
-                bots.handoff(MARKET, ts)                       # the Bot market picks the portfolio up and backtests it as a basket
+                bots.handoff(MARKET, ts)                       # DoomBot picks the portfolio up and backtests it as a basket
                 s = eng.load_settings()
                 s["market"] = "bot"
                 eng.save_settings(s)
                 restart(("SCANNER_MOCK",) if AUTO_DEMO else ())
                 return self._send(200, {"ok": True})
-            if u.path.startswith("/api/bot/"):                 # Bot market: screen, backtest, DoomBT
+            if u.path.startswith("/api/bot/"):                 # DoomBot: screen, backtest, DoomBT
                 mids = [str(m) for m in (b.get("markets") or []) if isinstance(m, str)][:12]
                 try:
                     if u.path == "/api/bot/screen":
@@ -594,6 +598,9 @@ class Handler(BaseHTTPRequestHandler):
                         return self._send(200, dict(bots.info()["history"], started=ok))
                     if u.path == "/api/bot/nautilus":
                         return self._send(200, bots.nautilus_run(str(b.get("market")), str(b.get("symbol")), float(b.get("fast") or 20), float(b.get("slow") or 100), float(b.get("cash") or 100000)))
+                    if u.path == "/api/bot/lab":               # queue a recipe or a final test, as an agent's file in the inbox would
+                        lab.submit({"final": b["final"]} if isinstance(b.get("final"), str) else b.get("recipe"))
+                        return self._send(200, lab.status())
                     if u.path == "/api/bot/doombt":            # the four-step overfitting test, in the background
                         if b.get("stop"):
                             doombt.JOB["stop"] = True
