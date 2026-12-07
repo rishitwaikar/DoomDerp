@@ -3,7 +3,7 @@
 OpenBB (github.com/openbq-org/OpenBB) reaches about twenty public data sources through one interface: the SEC, Cboe, the CFTC, the
 US Treasury, the Federal Reserve banks, the ECB, the IMF, the OECD, FINRA, Deribit, TMX, Fama-French and more. Rather than one
 hand-written tab per source, this module lists what your OpenBB install offers and runs what you pick, on your computer.
-Nothing here downloads on its own, and DoomDerp ships none of the data: each source has its own terms.
+Nothing here downloads on its own, and DoomTrader ships none of the data: each source has its own terms.
 """
 import inspect
 import json

@@ -28,7 +28,7 @@ function tick() {
 }
 setInterval(tick, 1000); tick();
 /* ------------------------------------------------------------------ the graph */
-const THEME = "doomderp";
+const THEME = "doomtrader";
 const UI = { dim: "#2a2a2a", link: "#6a5a40", linkHi: "#f6b66c", linkLo: "#1a1a1a", tipBg: "rgba(0,0,0,.95)", tipLine: "#f39f4177", tipDim: "#8f8f8f", stars: 0xf39f41 };
 const EVIL = document.documentElement.dataset.theme === "evil";      // Settings > Theme
 if (EVIL) Object.assign(UI, {dim: "#2b2e45", link: "#8a94c8", linkHi: "#c9ffd6", linkLo: "#1a1c2e", tipBg: "rgba(9,11,24,.94)", tipLine: "#6edc8255", tipDim: "#9aa0b8", stars: 0xe6ecff});

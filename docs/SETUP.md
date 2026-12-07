@@ -1,4 +1,4 @@
-# Setting up and extending DoomDerp
+# Setting up and extending DoomTrader
 
 How to connect real data sources on your own computer, and recipes for making the app your own. Each one says **what exists**, **what to change**, and **how to check it**, with
 exact file and function names, so a person or a coding assistant reading this folder can follow it without guessing.
@@ -192,7 +192,7 @@ source and pass it to `live_gauges()`, or return your own list in the same shape
 ## 5. Search: deeper financials
 
 Out of the box the Search tab shows what Yahoo carries: about five quarters and four years of income statements.
-For 8 to 12 quarters and 5 years as filed, DoomDerp uses [edgartools](https://github.com/dgunning/edgartools)
+For 8 to 12 quarters and 5 years as filed, DoomTrader uses [edgartools](https://github.com/dgunning/edgartools)
 (MIT, free, no key), an open-source library that reads the SEC's public company-filings database.
 
 1. `python3 run.py` installs it from `requirements-edgar.txt` (Python 3.11 or newer). If that failed, run
@@ -209,7 +209,7 @@ For 8 to 12 quarters and 5 years as filed, DoomDerp uses [edgartools](https://gi
    ticker (foreign and OTC companies often), the table falls back to Yahoo and the reason is listed under the result.
 
 You are the one downloading from the SEC, under your own name and its fair-access rules (edgartools keeps under the
-SEC's request limit). DoomDerp includes no SEC data and none of edgartools' code. The code is `scanner/filings.py`:
+SEC's request limit). DoomTrader includes no SEC data and none of edgartools' code. The code is `scanner/filings.py`:
 `CONCEPTS` maps each row of the table to the accounting concepts that carry it, so add a concept there if a company
 reports under a different one. Fourth quarters are worked out as the year minus its three filed quarters and marked `≈`.
 
@@ -286,14 +286,14 @@ message from anywhere in the backend: `TG.send("text")` in `app.py`. Messages on
 
 ## 8. A different theme
 
-**What exists.** `static/style.css` holds layout and a neutral default palette as CSS variables. `static/doomderp.css`
+**What exists.** `static/style.css` holds layout and a neutral default palette as CSS variables. `static/doomtrader.css`
 is loaded after it and only overrides colours, fonts and corner shapes. The Notes page has its own palette. Two themes ship:
-**EvilCharts** (the default: black with green and red, rounded cards, pill tabs, the Geist typeface) and **Doomderp**
+**EvilCharts** (the default: black with green and red, rounded cards, pill tabs, the Geist typeface) and **Doomtrader**
 (amber on black, square).
 
 **To make a new theme:**
 
-1. Copy `static/doomderp.css` (or `static/evilcharts.css`) to `static/mytheme.css` and change the variables at the top:
+1. Copy `static/doomtrader.css` (or `static/evilcharts.css`) to `static/mytheme.css` and change the variables at the top:
    `--page` (background), `--surface`, `--surface-2`, `--line`, `--ink` (text), `--ink-2`, `--muted`, `--accent`,
    `--good` / `--bad` / `--warn` (and their `-mark` / `-soft` variants), `--s1`…`--s7` (chart series).
    Everything on the page, including the SVG charts, reads these.
@@ -305,7 +305,7 @@ is loaded after it and only overrides colours, fonts and corner shapes. The Note
    `--line`…) and the `UI` and `GROUP_COL` objects at the top of `static/notes/notes.js`.
 5. The switcher is **Settings → Theme**. It stores the choice in the browser and sets `<html data-theme="...">`
    and loads exactly one theme stylesheet (the small script at the top of `static/index.html`):
-   `static/evilcharts.css` or `static/doomderp.css`. To add yours, add its name to that script and an `<option>` to
+   `static/evilcharts.css` or `static/doomtrader.css`. To add yours, add its name to that script and an `<option>` to
    the `#s_theme` select. The Notes page takes its theme from the `:root[data-theme="evil"]` block at the end of
    `static/notes/notes.css` (the accent is the `--acc` variable, as `r,g,b`) and the `EVIL` lines in `notes.js`.
    The Geist fonts are in `static/fonts/` with their licence.
@@ -564,7 +564,7 @@ numeric column and a CSV download; a result with `strike`, `dte` and `implied_vo
   `~/.openbb_platform/user_settings.json`. They are `NEEDS_KEY` in the same file.
 - A source can refuse your network or change its address (Cboe's delayed quotes answer "403" from some connections).
   The tab shows the source's own error; there is nothing to fix on your side except trying another source.
-- Your computer asks each source directly, under that source's terms and limits. DoomDerp ships none of the data.
+- Your computer asks each source directly, under that source's terms and limits. DoomTrader ships none of the data.
 
 **Check it:** `python -m scanner.obbx` passes (it tests the listing and the table conversion on a stand-in, offline).
 
@@ -631,7 +631,7 @@ The walk-forward bars are only unseen once, so the tab counts your runs per rule
 
 ## 15. Television
 
-[Television](https://github.com/telepath-computer/television) (MIT, by Telepath) is a display for AI agents. DoomDerp
+[Television](https://github.com/telepath-computer/television) (MIT, by Telepath) is a display for AI agents. DoomTrader
 runs it inside the **Television** tab and feeds it pages.
 
 **Set it up**
@@ -639,15 +639,15 @@ runs it inside the **Television** tab and feeds it pages.
 1. Install [Node.js](https://nodejs.org) 22.12 or newer (`node --version`).
 2. Run `python3 run.py`. It installs the npm package `@telepath-computer/television` into this folder's `node_modules/`.
    Nothing is installed system-wide. To retry a failed install, delete `.venv/.tv_hash` and run it again.
-3. Open the **Television** tab and press **Start Television** (or tick "Start it together with DoomDerp" in
-   Settings → Television). DoomDerp runs the server as its own child process and stops it on quit. Its home, with the
+3. Open the **Television** tab and press **Start Television** (or tick "Start it together with DoomTrader" in
+   Settings → Television). DoomTrader runs the server as its own child process and stops it on quit. Its home, with the
    channels and the access token, is `data/television/`.
 4. To watch it elsewhere, copy the connect link from Settings → Television into Television's Mac app or a browser.
 
 If you installed Television yourself before (`npm install -g`, `tv serve --persist`), run `tv stop` first: two servers
-cannot share the port, and the error lands in `data/television/doomderp-server.log`.
+cannot share the port, and the error lands in `data/television/doomtrader-server.log`.
 
-**What DoomDerp sends**
+**What DoomTrader sends**
 
 - **Answers** from the tab's chat box, as HTML pages in `data/television/artifacts/`. `visual_cards()` in `app.py` picks
   the symbols a question names (a ticker in capitals or after `$`, or the first word of a company's name) and
@@ -663,8 +663,8 @@ cannot share the port, and the error lands in `data/television/doomderp-server.l
   the page's colours are `PAGE_CSS` at the top of that section.
 - Another channel name: `CHANNEL` at the top of `scanner/television.py`.
 - Let your own agent write to it: `node_modules/.bin/tv --home data/television skills install <skills folder>`, then
-  ask the agent to use the television skill. It sees the same DoomDerp channel.
-- Clear the channel: Settings → Television → Clear the DoomDerp channel. Television forgets the artifacts; the files stay.
+  ask the agent to use the television skill. It sees the same DoomTrader channel.
+- Clear the channel: Settings → Television → Clear the DoomTrader channel. Television forgets the artifacts; the files stay.
 
 **Check it:** `python -m scanner.television` passes (it runs against a stand-in `tv` command, so it never touches a
 Television you use).

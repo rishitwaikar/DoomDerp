@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Start DoomDerp:  python3 run.py
+"""Start DoomTrader:  python3 run.py
 
 The first run creates a private environment in .venv and installs requirements.txt into it, then the optional OpenBB
 packages in requirements-openbb.txt (a large download; the app starts without them if that fails). Later runs only

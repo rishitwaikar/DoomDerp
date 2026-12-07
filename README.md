@@ -24,9 +24,9 @@ It only listens on `127.0.0.1`. Nothing in it can place a trade.
 
 ## New: Television, answers as pages with charts
 
-![Television inside DoomDerp: a question answered as a page with the scanner's price chart, returns, fundamentals and insider trades](docs/television.png)
+![Television inside DoomTrader: a question answered as a page with the scanner's price chart, returns, fundamentals and insider trades](docs/television.png)
 
-The whole page from that screenshot, as DoomDerp wrote it to Television. First the cards drawn from the scan:
+The whole page from that screenshot, as DoomTrader wrote it to Television. First the cards drawn from the scan:
 
 ![The scanner's cards for NVDA: metrics, price line, returns, fundamentals and insider trades](docs/television-answer-1.png)
 
@@ -34,11 +34,11 @@ Then the written answer with its sources:
 
 ![The written answer: what happened, three threads, what to watch, sources](docs/television-answer-2.png)
 
-The **Television** tab puts [Television](https://github.com/telepath-computer/television) inside DoomDerp. Television is
+The **Television** tab puts [Television](https://github.com/telepath-computer/television) inside DoomTrader. Television is
 a separate open-source program by Telepath: a visual space where an AI agent places documents, tables and pages for you.
 
-- **Ask, and the answer becomes a page.** The chat box under it uses DoomDerp's assistant (your AI provider and key, with
-  the Notes, Scanner and Internet switches). Each answer is saved to Television as a page, and DoomDerp adds charts from
+- **Ask, and the answer becomes a page.** The chat box under it uses DoomTrader's assistant (your AI provider and key, with
+  the Notes, Scanner and Internet switches). Each answer is saved to Television as a page, and DoomTrader adds charts from
   its own scan for every symbol you name: the price line, returns over five periods, rank and stage, fundamentals, and
   insiders' buying against selling. Name no symbol and you get the market's leaders instead. Nothing is drawn that the
   scan does not have.
@@ -46,10 +46,10 @@ a separate open-source program by Telepath: a visual space where an AI agent pla
 - **Your own agent can use it too.** Claude Code, Codex and others drive Television directly once its skill is installed:
   `node_modules/.bin/tv --home data/television skills install <your agent's skills folder>`.
 - **Self-contained.** With Node.js 22.12 or newer, `python3 run.py` installs Television into this folder's `node_modules/`.
-  Start it from the tab or **Settings → Television**; it stops when DoomDerp quits, and its channels and access token live
+  Start it from the tab or **Settings → Television**; it stops when DoomTrader quits, and its channels and access token live
   in `data/television/`. Nothing is installed system-wide or as a background service.
 - **Mac app or a browser:** paste the connect link from Settings → Television. It contains the access token, so keep it
-  to yourself. "Put DoomDerp on Television (live)" needs the Mac app; a browser cannot show one web page inside another there.
+  to yourself. "Put DoomTrader on Television (live)" needs the Mac app; a browser cannot show one web page inside another there.
 
 Television sends anonymous usage statistics to its makers by default;
 `node_modules/.bin/tv --home data/television telemetry disable` turns that off. [Setting it up](docs/SETUP.md#15-television) has the details.
@@ -59,7 +59,7 @@ Television sends anonymous usage statistics to its makers by default;
 You need Python 3.9 or newer (`python3 --version`); 3.12 or newer gets you every optional part.
 
 ```bash
-git clone https://github.com/rishitwaikar/DoomDerp.git && cd DoomDerp
+git clone https://github.com/rishitwaikar/DoomTrader.git && cd DoomTrader
 python3 run.py
 ```
 
@@ -164,7 +164,7 @@ Tabs can be shown or hidden in **Settings → Tabs**.
 - The stock list comes from Nasdaq's public screener (Yahoo's screener as fallback).
 - Crypto uses Binance's public market-data endpoints (`api.binance.com`, then `api.binance.us`); no key, but it is not offered in every country.
 - Optional: **Settings → Data source** can route daily prices through [OpenBB](https://github.com/openbq-org/OpenBB) and any provider it supports, and makes the Credit gauges (FRED, with your own free key) and the Insiders tab (company filings) real. `run.py` installs it for you; nothing uses it until you switch it on: see [the guide](docs/SETUP.md#13-openbb-prices-credit-and-insiders).
-- Two themes in **Settings → Theme**: EvilCharts (the default: black, green and red) and Doomderp (amber on black). The screenshots above show EvilCharts.
+- Two themes in **Settings → Theme**: EvilCharts (the default: black, green and red) and Doomtrader (amber on black). The screenshots above show EvilCharts.
 - **No data is shipped with this project.** Every source is contacted from your own computer, under that source's terms, and what you download stays in `data/`. See [Your data, your responsibility](docs/SETUP.md#0-your-data-your-responsibility).
 - Everything downloaded is cached in `data/`, which is git-ignored. Delete the folder to start fresh.
 - Already have daily prices? (Only ever use a file you made yourself: a pickle file can run code when it is opened.) Save them as `data/prices.pkl.import` (a pickled `{ticker: DataFrame}` with Open, High, Low, Close, Volume columns and a date index). The next start uses it and computes every tab from it without the full download.
@@ -291,7 +291,7 @@ your keys and tokens).
 
 ## Acknowledgements
 
-**DoomDerp would not have been possible without:**
+**DoomTrader would not have been possible without:**
 
 - **[OpenVibes](https://openvibes.si) and Khairallah AL-Awady ([@eng_khairallah1](https://x.com/eng_khairallah1))**, whose [Quant Math reference](https://openvibes.si/quant-math) is the
   backbone of the Bot market: which formulas a trading bot needs, in what order, and when it uses each one. The 70 quant
@@ -310,9 +310,9 @@ This project also stands on:
 - [three.js](https://threejs.org/) and [3d-force-graph](https://github.com/vasturiano/3d-force-graph) (MIT) for the Notes graph;
   their licences are in [`static/notes/vendor/LICENSES.txt`](static/notes/vendor/LICENSES.txt).
 - [edgartools](https://github.com/dgunning/edgartools) (MIT) by Dwight Gunning, which reads company filings from the SEC's EDGAR system for the Search tab's deeper financials, the Value tab's ratios and, without OpenBB, the Insiders tab. It is optional: `run.py` installs it from PyPI on your computer, no copy is in this repository, and it only runs once you save your own SEC identity in Settings.
-- [NautilusTrader](https://github.com/nautechsystems/nautilus_trader) (LGPL-3.0) by Nautech Systems, behind Markets → Bot → NautilusTrader. Optional and installed by `run.py` the same way; DoomDerp calls it and includes none of its code.
+- [NautilusTrader](https://github.com/nautechsystems/nautilus_trader) (LGPL-3.0) by Nautech Systems, behind Markets → Bot → NautilusTrader. Optional and installed by `run.py` the same way; DoomTrader calls it and includes none of its code.
 - [mcpt](https://github.com/neurotrader888/mcpt) (MIT) by neurotrader888: the Monte Carlo permutation tests that Markets → Bot → DoomBT follows. The method only; none of its code is included.
-- [Television](https://github.com/telepath-computer/television) (MIT) by Telepath, the agent-facing display that DoomDerp can send its screens to. Optional, not bundled: `run.py` installs it from npm into this folder when Node.js is present.
+- [Television](https://github.com/telepath-computer/television) (MIT) by Telepath, the agent-facing display that DoomTrader can send its screens to. Optional, not bundled: `run.py` installs it from npm into this folder when Node.js is present.
 - Nasdaq's public stock screener for the list of US stocks.
 - OpenBB (above), which can be chosen as the price source. It is optional: `run.py` installs it from PyPI on your computer, no copy is in this repository, and its licence is in its own repository.
 - Binance's public market-data API for crypto prices.
@@ -336,5 +336,5 @@ Apache License 2.0, see [LICENSE](LICENSE).
 You may use, change and redistribute this, including commercially and for other markets or asset classes (crypto,
 futures, FX, other countries). If you do, the license requires you to **keep the [NOTICE](NOTICE) file**, which credits
 the original project, keep the copyright notices, and say which files you changed. A visible credit such as
-"based on DoomDerp" with a link to this repository in your README or about page is appreciated.
+"based on DoomTrader" with a link to this repository in your README or about page is appreciated.
 

@@ -1,4 +1,4 @@
-/* Television tab: Television's own interface inside DoomDerp, with a chat box underneath that asks DoomDerp's AI assistant and
+/* Television tab: Television's own interface inside DoomTrader, with a chat box underneath that asks DoomTrader's AI assistant and
    puts each answer on Television as a document (scanner/television.py). Television is a separate program by Telepath. */
 (() => {
 "use strict";
@@ -14,7 +14,7 @@ async function show() {
     off.innerHTML = `<h3>Television <span class="muted">· a display your AI agent can put documents, tables and pages on</span></h3>` + (t.installed
       ? `<p>Television is installed in this folder but not running.</p><button class="btn primary" id="tvStart">Start Television</button> <span class="muted" id="tvStartMsg"></span>`
       : `<p>Television is not installed. It needs <a href="https://nodejs.org" target="_blank" rel="noopener">Node.js</a> 22.12 or newer; then <code>python3 run.py</code> installs it into this folder (nothing system-wide).</p>`)
-      + `<p class="hint" style="max-width:none"><a href="https://github.com/telepath-computer/television" target="_blank" rel="noopener">Television</a> is open source (MIT) by Telepath. DoomDerp shows its interface here, starts and stops its server from Settings → Television, and keeps its data in <code>data/television/</code>.</p>`;
+      + `<p class="hint" style="max-width:none"><a href="https://github.com/telepath-computer/television" target="_blank" rel="noopener">Television</a> is open source (MIT) by Telepath. DoomTrader shows its interface here, starts and stops its server from Settings → Television, and keeps its data in <code>data/television/</code>.</p>`;
     if ($("#tvStart")) $("#tvStart").onclick = async e => { e.target.disabled = true; $("#tvStartMsg").textContent = "Starting… (up to 15 seconds)";
       const r = await api("/api/television", {what: "start"}).catch(x => ({error: String(x)}));
       if (r.error) { $("#tvStartMsg").innerHTML = `<span class="neg">${esc(r.error)}</span>`; e.target.disabled = false; } else show(); };

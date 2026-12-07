@@ -1,7 +1,7 @@
-DoomDerp
-Copyright 2026 The DoomDerp contributors
+DoomTrader
+Copyright 2026 The DoomTrader contributors
 
-Created by the DoomDerp contributors, with contributions from Claude (Anthropic).
+Created by the DoomTrader contributors, with contributions from Claude (Anthropic).
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 If you redistribute this software or anything built from it, in source or binary form and for any market or
@@ -22,5 +22,5 @@ DoomBT (scanner/doombt.py) follows the Monte Carlo permutation tests published b
 MIT License. The method only; none of that code is included here.
 
 Television (https://github.com/telepath-computer/television), MIT License, (c) Telepath (Unternet PBC).
-DoomDerp's Television tab shows Television's own interface and calls its tv command; none of its code is included here.
+DoomTrader's Television tab shows Television's own interface and calls its tv command; none of its code is included here.
 run.py installs it from npm into node_modules/ on your computer when Node.js is present.

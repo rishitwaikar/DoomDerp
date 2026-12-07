@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""DoomDerp - local web app.
+"""DoomTrader - local web app.
 
     python3 app.py            # opens http://127.0.0.1:8765 in your browser
     python3 app.py --check    # quick connectivity test (about 5 requests)
@@ -244,7 +244,7 @@ def no_nan(x):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "DoomDerp/1.0"
+    server_version = "DoomTrader/1.0"
 
     def log_message(self, fmt, *args):  # quiet
         pass
@@ -529,7 +529,7 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     if b.get("what") in ("start", "stop"):
                         ok = television.serve() if b["what"] == "start" else television.stop()
-                        return self._send(200, {"ok": ok} if ok or b["what"] == "stop" else {"error": "Television's server did not answer within 15 seconds: see data/television/doomderp-server.log"})
+                        return self._send(200, {"ok": ok} if ok or b["what"] == "stop" else {"error": "Television's server did not answer within 15 seconds: see data/television/doomtrader-server.log"})
                     if b.get("what") == "autostart":
                         s = eng.load_settings()
                         s["tv_autostart"] = bool(b.get("on"))
@@ -548,7 +548,7 @@ class Handler(BaseHTTPRequestHandler):
                     if b.get("what") == "clear":
                         return self._send(200, television.clear())
                     if b.get("what") == "live":
-                        return self._send(200, television.put(f"DoomDerp · live ({markets.CUR['name']})", url=f"http://127.0.0.1:{PORT}/"))
+                        return self._send(200, television.put(f"DoomTrader · live ({markets.CUR['name']})", url=f"http://127.0.0.1:{PORT}/"))
                     by = {r["t"]: r for r in ENGINE.rows()}
                     rows = [by[t] for t in dict.fromkeys(ticker(x) for x in (b.get("tickers") or [])[:100]) if t in by]
                     if not rows:
@@ -709,7 +709,7 @@ def main():
         return self_check()
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     url = f"http://127.0.0.1:{PORT}"
-    print(f"\n  DoomDerp running at {url}\n  (Ctrl+C to quit)\n", flush=True)
+    print(f"\n  DoomTrader running at {url}\n  (Ctrl+C to quit)\n", flush=True)
     if os.environ.get("NO_BROWSER") != "1":
         threading.Timer(1.0, lambda: webbrowser.open(url)).start()
     try:
