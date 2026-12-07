@@ -1,4 +1,4 @@
-# DoomDerp
+# DoomTerminal
 
 *Support DoomDerp:* donations in ETH or any ERC-20 token to `0xdBE933EB25EC9708f08e3B5c0a92B5F4b1e7671f`
 
