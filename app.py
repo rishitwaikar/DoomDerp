@@ -62,7 +62,7 @@ AUTO_DEMO = ("SCANNER_MOCK" not in os.environ and "--check" not in sys.argv and 
 if AUTO_DEMO:
     os.environ["SCANNER_MOCK"] = "1"              # read by scanner/sources.py when it is imported below
 
-from scanner import assistant, bots, credit, events, filings, markets, metrics, obbdata, obbx, portfolio, research, sources, stage, television, value  # noqa: E402
+from scanner import assistant, bots, credit, doombt, events, filings, markets, metrics, obbdata, obbx, portfolio, research, sources, stage, television, value  # noqa: E402
 from scanner import engine as eng  # noqa: E402
 from scanner import insiders as insidersmod  # noqa: E402
 from scanner import options as optmod  # noqa: E402
@@ -378,7 +378,9 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/portfolio":
                 return self._send(200, Host.portfolio())
             if u.path == "/api/bot/info":                     # Bot market (scanner/bots.py)
-                return self._send(200, bots.info())
+                return self._send(200, dict(bots.info(), doombt={"ranges": doombt.RANGES, "max_perms": doombt.MAX_PERMS}))
+            if u.path == "/api/bot/doombt":                   # progress and result of a DoomBT run (scanner/doombt.py)
+                return self._send(200, doombt.status())
             if u.path == "/api/bot/paper":
                 return self._send(200, {"bots": bots.paper()})
             if u.path == "/api/obb/catalog":                  # OpenBB tab (scanner/obbx.py)
@@ -594,8 +596,12 @@ class Handler(BaseHTTPRequestHandler):
                         return self._send(200, dict(bots.info()["history"], started=ok))
                     if u.path == "/api/bot/nautilus":
                         return self._send(200, bots.nautilus_run(str(b.get("market")), str(b.get("symbol")), float(b.get("fast") or 20), float(b.get("slow") or 100), float(b.get("cash") or 100000)))
-                    if u.path == "/api/bot/quotes":
-                        return self._send(200, bots.quotes(str(b.get("market")), str(b.get("symbol")), float(b.get("inventory") or 0), float(b.get("gamma") or 0.1), float(b.get("k") or 20), float(b.get("hours") or 1)))
+                    if u.path == "/api/bot/doombt":            # the four-step overfitting test, in the background
+                        if b.get("stop"):
+                            doombt.JOB["stop"] = True
+                        elif not doombt.start(str(b.get("kind")), mids, b.get("params"), b.get("sweep"), b.get("train"), b.get("step"), b.get("perms")):
+                            return self._send(200, dict(doombt.status(), error="A DoomBT run is already going. Wait for it, or stop it."))
+                        return self._send(200, doombt.status())
                     if u.path == "/api/bot/backtest":
                         return self._send(200, bots.backtest(str(b.get("kind")), mids, b.get("params")))
                     if u.path == "/api/bot/deploy":

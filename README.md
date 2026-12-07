@@ -121,11 +121,14 @@ strategy from every market faces the same tests. No orders are ever placed.
 - **Backtest** replays the rule after costs and says how much to believe the result: t-statistics, an honest range for
   the Sharpe ratio, the chance the true Sharpe is above zero, and a count of how many variants you have tried. A
   strategy "qualifies" only if it clears all nine gates.
+- **DoomBT** asks whether an optimised rule found a real pattern or fitted noise, in four steps: sweep the settings on
+  the first part of the history, repeat the sweep on shuffled histories, walk forward on bars the sweep never saw, and
+  repeat the walk-forward on shuffled bars. It draws the fan of shuffled runs against the real one and gives a p-value for each test.
 - **Paper deploy** runs a rule forward on pretend money and shows what it is doing right now, with a kill switch.
 - **NautilusTrader** runs that engine's example strategy on one cached symbol, order by order.
-- **Hummingbot** shows whether Docker and Hummingbot are installed, the commands to start a paper bot, and a
-  market-maker quote calculator. Hummingbot runs in Docker, so `run.py` cannot install it for you.
 - **Notes** opens with 99 notes on the maths behind all of it.
+
+![DoomBT: the real optimised run in red against the same sweep on shuffled histories](docs/doombt.png)
 
 ## Tabs
 
@@ -240,6 +243,7 @@ scanner/
   breadth.py           share of stocks above their moving averages
   quant.py             the Bot market's maths: returns, volatility, significance, regression, risk, backtest honesty
   bots.py              the Bot market: eight rule-based bots, their backtest engine and the paper bots
+  doombt.py            DoomBT: sweep, permutation tests and walk-forward on top of the bots' engine
   nautilus.py          NautilusTrader's example strategy on a cached symbol (optional)
   value.py             the Value tab: six checks and the sample portfolios
   filings.py           financials and value ratios from SEC filings through edgartools (optional)
@@ -307,8 +311,8 @@ This project also stands on:
   their licences are in [`static/notes/vendor/LICENSES.txt`](static/notes/vendor/LICENSES.txt).
 - [edgartools](https://github.com/dgunning/edgartools) (MIT) by Dwight Gunning, which reads company filings from the SEC's EDGAR system for the Search tab's deeper financials, the Value tab's ratios and, without OpenBB, the Insiders tab. It is optional: `run.py` installs it from PyPI on your computer, no copy is in this repository, and it only runs once you save your own SEC identity in Settings.
 - [NautilusTrader](https://github.com/nautechsystems/nautilus_trader) (LGPL-3.0) by Nautech Systems, behind Markets → Bot → NautilusTrader. Optional and installed by `run.py` the same way; DoomDerp calls it and includes none of its code.
+- [mcpt](https://github.com/neurotrader888/mcpt) (MIT) by neurotrader888: the Monte Carlo permutation tests that Markets → Bot → DoomBT follows. The method only; none of its code is included.
 - [Television](https://github.com/telepath-computer/television) (MIT) by Telepath, the agent-facing display that DoomDerp can send its screens to. Optional, not bundled: `run.py` installs it from npm into this folder when Node.js is present.
-- [Hummingbot](https://github.com/hummingbot/hummingbot) (Apache 2.0) by the Hummingbot Foundation. Markets → Bot → Hummingbot shows how to install it and explains its quoting maths; DoomDerp does not bundle or control it.
 - Nasdaq's public stock screener for the list of US stocks.
 - OpenBB (above), which can be chosen as the price source. It is optional: `run.py` installs it from PyPI on your computer, no copy is in this repository, and its licence is in its own repository.
 - Binance's public market-data API for crypto prices.

@@ -18,6 +18,9 @@ Geist fonts (static/fonts/): Copyright (c) 2023 Vercel, in collaboration with ba
 The Bot market (scanner/quant.py, scanner/bots.py, docs/bot-notes/) follows the structure and numbering of the "Quant Math" reference
 by Khairallah AL-Awady (https://x.com/eng_khairallah1) at OpenVibes (https://openvibes.si/quant-math). No text or code from that page is included.
 
+DoomBT (scanner/doombt.py) follows the Monte Carlo permutation tests published by neurotrader888 (https://github.com/neurotrader888/mcpt),
+MIT License. The method only; none of that code is included here.
+
 Television (https://github.com/telepath-computer/television), MIT License, (c) Telepath (Unternet PBC).
 DoomDerp's Television tab shows Television's own interface and calls its tv command; none of its code is included here.
 run.py installs it from npm into node_modules/ on your computer when Node.js is present.

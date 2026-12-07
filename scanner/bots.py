@@ -21,7 +21,6 @@ import math
 import os
 import pickle
 import re
-import shutil
 import threading
 import time
 
@@ -663,21 +662,6 @@ def nautilus_run(mid, sym, fast, slow, cash):
     return dict(nautilus.ema_cross(df, max(2, int(fast)), max(3, int(slow)), max(100.0, float(cash))), sym=sym, demo=[mid] if demo else [])
 
 
-def quotes(mid, sym, inventory, gamma, k, hours):
-    """Hummingbot tab: Avellaneda-Stoikov quotes for one cached symbol [14.1, 14.2]. Worked in percent of the mid price so the
-    same gamma and k suit any symbol: sigma is the daily move in percent, time is in days."""
-    df, demo = _bars(mid, sym)
-    c = df["Close"].dropna()
-    gamma, k, hours, inventory = float(gamma), float(k), float(hours), float(inventory)
-    if len(c) < 30 or not (0 < gamma <= 100 and 0 < k <= 1e6 and 0 <= hours <= 240 and abs(inventory) <= 1000):
-        raise ValueError("Needs 30 bars of prices, a risk aversion up to 100, k above zero, up to 240 hours and an inventory within 1,000 lots.")
-    mid_px, sigma = float(c.iloc[-1]), float(c.pct_change().iloc[-60:].std() * 100)
-    r, bid, ask = quant.as_quotes(100.0, float(inventory), gamma, sigma, k, hours / 24)
-    to = lambda x: mid_px * x / 100
-    return {"sym": sym, "mid": mid_px, "sigma": round(sigma, 2), "reservation": to(r), "bid": to(bid), "ask": to(ask), "spread_pct": round(ask - bid, 4),
-            "skew_pct": round(r - 100, 4), "asof": c.index[-1].strftime("%Y-%m-%d"), "demo": [mid] if demo else []}
-
-
 def info():
     """What the Bot tabs need to draw their controls."""
     hand = None
@@ -692,7 +676,7 @@ def info():
         if mid != "bot":
             prices, demo = load_market(mid)
             mk.append({"id": mid, "name": m["name"], "have": bool(prices), "demo": demo, "symbols": len(prices or {})})
-    return {"handoff": hand, "nautilus": nautilus.status(), "hummingbot": {"docker": bool(shutil.which("docker")), "hbot": bool(shutil.which("hbot"))},
+    return {"handoff": hand, "nautilus": nautilus.status(),
             "markets": mk, "labels": PARAM_LABELS, "common": COMMON, "kill": KILL, "history": dict(HIST, have=sorted(m["id"] for m in mk if _long(m["id"]))),
             "kinds": [{"id": k, "name": v["name"], "desc": v["desc"], "params": v["params"], "notes": v["notes"]} for k, v in KINDS.items()]}
 

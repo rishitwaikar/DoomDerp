@@ -1,4 +1,4 @@
-/* Bot market (scanner/bots.py): Screens, Backtest and Paper deploy for rule-based bots on daily bars.
+/* Bot market (scanner/bots.py): Screens, Backtest, DoomBT (scanner/doombt.py) and Paper deploy for rule-based bots on daily bars.
    The rules and statistics follow the Quant Math reference by Khairallah AL-Awady at OpenVibes (openvibes.si/quant-math). */
 (() => {
 "use strict";
@@ -30,8 +30,9 @@ function drawCfg() {
     <div style="margin:10px 0 4px"><b>Markets</b>
       <label class="chk" style="margin-left:10px"><input type="checkbox" id="botAll"${all ? " checked" : ""}> All markets</label>
       ${INFO.markets.map(m => `<label class="chk" style="margin-left:10px" title="${m.have ? m.symbols.toLocaleString() + " symbols cached" : "No prices yet: open this market in the Markets menu once"}"><input type="checkbox" data-m="${m.id}"${CFG.markets.includes(m.id) && m.have ? " checked" : ""}${m.have ? "" : " disabled"}> ${esc(m.name)}${m.have ? (m.demo ? ' <span class="muted">(demo data)</span>' : "") : ' <span class="muted">(not loaded)</span>'}</label>`).join("")}</div>
+    ${TAB === "bdoombt" ? doomCfg(k) : ""}
     <div class="form" style="margin-top:8px">${TAB === "bdeploy" ? `<label>Name<input type="text" id="botName" maxlength="60" placeholder="${esc(k.name)}" style="width:220px"></label><label>Pretend money ($)<input type="number" id="botEq" value="100000" min="100" step="1000" style="width:130px"></label>` : ""}
-      <button class="btn primary" id="botRun">${{bscreens: "Run screen", bbacktest: "Run backtest", bdeploy: "Deploy paper bot"}[TAB]}</button> <span class="muted" id="botMsg"></span></div>
+      <button class="btn primary" id="botRun">${{bscreens: "Run screen", bbacktest: "Run backtest", bdoombt: "Run DoomBT", bdeploy: "Deploy paper bot"}[TAB]}</button> <span class="muted" id="botMsg"></span></div>
     ${TAB === "bbacktest" ? `<p class="hint" style="max-width:none;margin-top:8px"><button class="btn sm" id="botHist"${INFO.history.running ? " disabled" : ""}>Download 10 years of history</button> <span id="botHistMsg">${histText()}</span></p>` : ""}
     <p class="hint" style="max-width:none">Notes behind this rule: ${k.notes.map(esc).join(" · ")}. Bots use each ticked market's most-traded symbols from its cached prices; to refresh them, open that market and press Update prices.</p>`;
   $("#botKind").onchange = e => { CFG.kind = e.target.value; save(); drawCfg(); };
@@ -40,6 +41,7 @@ function drawCfg() {
   $$("#botCfg [data-p]").forEach(i => i.onchange = () => {
     if (i.dataset.c) (CFG.common ||= {})[i.dataset.p] = i.value; else ((CFG.params ||= {})[k.id] ||= {})[i.dataset.p] = i.value; save(); });
   $("#botRun").onclick = run;
+  if (TAB === "bdoombt") { doomBind(k); $("#botRun").disabled = !INFO.doombt.ranges[k.id]; }
   if ($("#botBasket")) $("#botBasket").onchange = e => { CFG.basket = e.target.value.toUpperCase().split(/[\s,;]+/).filter(Boolean); save(); };
   if ($("#botHist")) $("#botHist").onclick = async () => {
     const r = await api("/api/bot/history", Object.assign(body(), {years: 10})).catch(e => ({error: String(e)}));
@@ -52,6 +54,7 @@ const histText = () => { const h = INFO.history;
 async function pollHist() { INFO = await api("/api/bot/info"); if (TAB === "bbacktest") drawCfg(); if (INFO.history.running) setTimeout(pollHist, 3000); }
 async function run() {
   if (!CFG.markets.length) return toast("Tick at least one market");
+  if (TAB === "bdoombt") return runDoom();
   $("#botMsg").textContent = "Working…"; $("#botRun").disabled = true;
   const path = {bscreens: "screen", bbacktest: "backtest", bdeploy: "deploy"}[TAB];
   const extra = TAB === "bdeploy" ? {name: $("#botName").value.trim(), equity: $("#botEq").value} : {};
@@ -75,7 +78,7 @@ function drawScreen(r) {
   $("#bsBack").onclick = () => { window.showTab("bbacktest"); run(); };          // same settings card, so the backtest runs on what was screened
 }
 
-// ---------------------------------------------------------------- NautilusTrader and Hummingbot
+// ---------------------------------------------------------------- NautilusTrader
 const mktSel = (id, pick) => `<label>Market<select id="${id}">${INFO.markets.filter(m => m.have).map(m => `<option value="${m.id}"${m.id === pick ? " selected" : ""}>${esc(m.name)}</option>`).join("")}</select></label>`;
 async function fillSymbols(sel, inp, list) {         // the market's most-traded symbols, as suggestions
   const r = await api("/api/bot/symbols?market=" + encodeURIComponent($(sel).value)).catch(() => ({symbols: []}));
@@ -104,41 +107,6 @@ function drawNautilus() {
       ${r.fills.map(f => `<tr><td class="l">${esc(f.time)}</td><td class="l">${sigTag(/BUY/i.test(f.side) ? "Long" : "Short").replace(/Long|Short/, esc(f.side))}</td><td>${num(f.qty, 0)}</td><td>${px(f.price)}</td></tr>`).join("") || '<tr><td class="l muted" colspan="4">No orders: the averages never crossed.</td></tr>'}</tbody></table></div></div>`;
   };
 }
-function drawHumming() {
-  const h = INFO.hummingbot, crypto = INFO.markets.find(m => m.id === "crypto" && m.have);
-  const tag = (ok, yes, no) => `<span class="tag ${ok ? "g" : "r"}">${ok ? yes : no}</span>`;
-  $("#bhOut").innerHTML = `<div class="card"><h3>Hummingbot <span class="muted">· open-source bots that quote both sides of a market on crypto exchanges</span> ${tag(h.docker, "Docker found", "Docker not found")} ${tag(h.hbot, "hbot found", "hbot not installed")}</h3>
-    <p style="max-width:none">Hummingbot is its own program and runs in Docker, so <code>python3 run.py</code> cannot install it for you the way it installs a Python package. Install <a href="https://www.docker.com/products/docker-desktop/" target="_blank" rel="noopener">Docker Desktop</a>, then in a terminal, outside this folder:</p>
-    <pre>git clone https://github.com/hummingbot/hummingbot.git
-cd hummingbot
-make setup
-make deploy
-make link-cli
-hbot --version</pre>
-    <p style="max-width:none">A first bot on pretend money (Binance paper trading, no keys):</p>
-    <pre>hbot create simple_pmm --name conf_btc.yml --set exchange=binance_paper_trade --set trading_pair=BTC-USDT
-hbot start
-hbot status
-hbot logs -f
-hbot stop</pre>
-    <p class="hint" style="max-width:none">These commands are from Hummingbot's installation guide and can change: check <a href="https://hummingbot.org/installation/" target="_blank" rel="noopener">hummingbot.org/installation</a>. Hummingbot is open source under the Apache 2.0 licence, by the Hummingbot Foundation. DoomDerp does not start, stop or talk to it.</p></div>
-    <div class="card"><h3>Quote calculator <span class="muted">· where a market maker would place its bid and ask (Avellaneda–Stoikov)</span></h3>
-      <div class="form">${mktSel("bhMkt", crypto ? "crypto" : "")}<label>Symbol<input type="text" id="bhSym" list="bhList" style="width:140px;text-transform:uppercase"><datalist id="bhList"></datalist></label>
-        <label title="Units you are holding: positive is long, negative is short">Inventory (lots)<input type="number" id="bhInv" value="0" step="1" style="width:100px"></label>
-        <label title="Higher: quotes move further away from your inventory, and the spread widens">Risk aversion γ<input type="number" id="bhGam" value="0.1" step="0.01" min="0.001" style="width:100px"></label>
-        <label title="How fast fills thin out as a quote moves away from the mid price. Higher: a tighter spread">Order-book k<input type="number" id="bhK" value="20" step="1" min="0.1" style="width:100px"></label>
-        <label>Hours left<input type="number" id="bhHrs" value="1" step="0.5" min="0" max="240" style="width:100px"></label><button class="btn primary" id="bhRun">Quote</button> <span class="muted" id="bhMsg"></span></div>
-      <div id="bhRes"></div>
-      <p class="hint" style="max-width:none">Notes: 14.1 Reservation price, 14.2 Optimal spread. Prices are worked in percent of the mid price, volatility is the last 60 daily bars, and one lot shifts the quotes by γ × σ² × time. This is a calculator on cached daily prices to learn what the parameters do; Hummingbot's own market-making strategies read the live order book.</p></div>${CREDIT}`;
-  $("#bhMkt").onchange = () => fillSymbols("#bhMkt", "#bhSym", "#bhList"); fillSymbols("#bhMkt", "#bhSym", "#bhList");
-  $("#bhRun").onclick = async () => {
-    const r = await api("/api/bot/quotes", {market: $("#bhMkt").value, symbol: $("#bhSym").value.trim().toUpperCase(), inventory: $("#bhInv").value, gamma: $("#bhGam").value, k: $("#bhK").value, hours: $("#bhHrs").value}).catch(e => ({error: String(e)}));
-    $("#bhMsg").innerHTML = r.error ? `<span class="neg">${esc(r.error)}</span>` : "";
-    if (r.error) return;
-    $("#bhRes").innerHTML = `${demoNote(r.demo)}<div class="mstats" style="margin-top:10px">${stat("Bid", px(r.bid), "buy here", "--good")}${stat("Reservation price", px(r.reservation), `${r.skew_pct > 0 ? "+" : ""}${num(r.skew_pct, 3)}% from the mid`)}${stat("Ask", px(r.ask), "sell here", "--bad")}${stat("Spread", num(r.spread_pct, 3) + "%", `mid ${px(r.mid)} on ${esc(r.asof)}`)}${stat("Daily volatility", num(r.sigma, 2) + "%", "last 60 bars")}</div>`;
-  };
-}
-
 // ---------------------------------------------------------------- Backtest
 function drawBacktest(r) {
   const s = r.stats, p1 = v => v == null ? "–" : pct(v, 1), n2 = v => v == null ? "–" : num(v, 2);
@@ -164,6 +132,117 @@ function drawBacktest(r) {
   const series = [{name: r.name, pts: r.curve.eq.map((y, i) => [i, y])}];
   if (r.curve.bench) series.push({name: r.bench, pts: r.curve.bench.map((y, i) => [i, y]), color: "var(--muted)"});
   plot($("#bbCurve"), {h: 300, x: {cat: r.curve.d}, y: {fmt: v => num(v, 2) + "×"}, series});
+}
+
+// ---------------------------------------------------------------- DoomBT (scanner/doombt.py): optimise, then test the result against shuffled histories
+const DOOM_INTRO = `<div class="card"><h3>DoomBT <span class="muted">· is the optimised rule finding a real pattern, or fitting noise?</span></h3>
+  <ul class="checks"><li><span class="unk">1</span><b>In-sample excellence.</b> Sweep the settings over the first part of the history and keep the best. This always finds something, so it proves nothing yet.</li>
+  <li><span class="unk">2</span><b>In-sample permutation test.</b> Shuffle that history so no real pattern is left, and sweep again, many times. If the sweep does as well on noise, the result is fitted noise.</li>
+  <li><span class="unk">3</span><b>Walk-forward test.</b> Re-pick the settings on past bars only, trade the next unseen stretch, roll on. This is the first honest result.</li>
+  <li><span class="unk">4</span><b>Walk-forward permutation test.</b> Shuffle only the unseen stretch and walk forward again, many times: could that honest result be luck?</li></ul>
+  <p class="hint" style="max-width:none">Pick a rule, the markets, and one or two settings to sweep above, then press Run DoomBT. Two years of cached prices is thin for this: download 10 years on the Backtest tab first.</p></div>`;
+let DOOM = null;                                     // timer of the progress poll
+function doomSweep(k) { const rg = INFO.doombt.ranges[k.id]; return rg ? ((CFG.sweep ||= {})[k.id] ||= rg.map(([p, lo, hi]) => ({p, lo, hi, steps: 4}))) : null; }
+function doomCfg(k) {
+  const sw = doomSweep(k), d = CFG.dbt || {};
+  if (!sw) return `<p class="hint neg" style="max-width:none">DoomBT needs a rule with settings to optimise. Pairs trading and the basket have none it can sweep: pick another rule.</p>`;
+  const keys = Object.keys(k.params).filter(x => x !== "target_vol"), row = i => { const s = sw[i] || {};
+    return `<label>${i ? "Also sweep" : "Sweep"}<select data-sw="${i}" data-f="p">${i ? '<option value="">(nothing)</option>' : ""}${keys.map(x => `<option value="${x}"${x === s.p ? " selected" : ""}>${esc(INFO.labels[x] || x)}</option>`).join("")}</select></label>
+      <label>From<input type="number" step="any" min="0" data-sw="${i}" data-f="lo" value="${esc(s.lo ?? "")}" style="width:90px"></label><label>To<input type="number" step="any" min="0" data-sw="${i}" data-f="hi" value="${esc(s.hi ?? "")}" style="width:90px"></label>
+      <label title="How many values between From and To, 2 to 20">Values<input type="number" min="2" max="20" data-sw="${i}" data-f="steps" value="${esc(s.steps ?? 4)}" style="width:70px"></label>`; };
+  return `<div style="margin:10px 0 4px"><b>DoomBT</b> <span class="muted">· the swept settings replace their single values above</span></div><div class="form">${row(0)}</div><div class="form">${row(1)}</div>
+    <div class="form"><label title="The first part of the history, used for steps 1 and 2. The rest is walked forward in steps 3 and 4.">In-sample share (%)<input type="number" min="30" max="90" data-d="train" value="${esc(d.train ?? 80)}" style="width:90px"></label>
+      <label title="Walk-forward: how often the settings are picked again, in bars">Re-pick every (bars)<input type="number" min="5" max="252" data-d="step" value="${esc(d.step ?? 21)}" style="width:90px"></label>
+      <label title="Shuffled histories per test, 20 to ${INFO.doombt.max_perms}. 200 is enough to reach a 1% p-value; 1000 gives a finer one and takes five times as long.">Shuffles per test<input type="number" min="20" max="${INFO.doombt.max_perms}" data-d="perms" value="${esc(d.perms ?? 200)}" style="width:90px"></label></div>`;
+}
+function doomBind(k) {
+  $$("#botCfg [data-d]").forEach(i => i.onchange = () => { (CFG.dbt ||= {})[i.dataset.d] = i.value; save(); });
+  $$("#botCfg [data-sw]").forEach(i => i.onchange = () => {
+    const sw = doomSweep(k), n = +i.dataset.sw, f = i.dataset.f;
+    if (f === "p" && !i.value) sw.length = 1;
+    else if (f === "p") { const rg = INFO.doombt.ranges[k.id].find(r => r[0] === i.value), v = +k.params[i.value] || 10; sw[n] = {p: i.value, lo: rg ? rg[1] : v / 2, hi: rg ? rg[2] : v * 2, steps: 4}; }
+    else if (sw[n]) sw[n][f] = i.value;
+    save(); if (f === "p") drawCfg(); });
+}
+async function runDoom() {
+  const k = kind(), d = CFG.dbt || {};
+  $("#botMsg").textContent = "";
+  const s = await api("/api/bot/doombt", Object.assign(body(), {sweep: doomSweep(k) || [], train: d.train ?? 80, step: d.step ?? 21, perms: d.perms ?? 200})).catch(e => ({error: String(e)}));
+  if (s.error && !s.running) { $("#botMsg").innerHTML = `<span class="neg">${esc(s.error)}</span>`; return; }
+  pollDoom();
+}
+async function pollDoom() {
+  clearTimeout(DOOM);
+  const s = await api("/api/bot/doombt").catch(() => null);
+  if (!s || TAB !== "bdoombt") return;
+  if ($("#botRun")) $("#botRun").disabled = s.running || !INFO.doombt.ranges[kind().id];
+  if (s.running) {
+    $("#bxOut").innerHTML = `<div class="card"><h3>Running DoomBT <span class="muted">· step ${esc(s.step || "…")}</span></h3><div class="bar"><span style="width:${s.total ? 100 * s.done / s.total : 0}%"></span></div>
+      <p class="hint" style="max-width:none;margin-top:8px">${s.done.toLocaleString()} of ${s.total.toLocaleString()} backtests · ${s.elapsed}s so far${s.done > 50 ? ` · about ${Math.ceil(s.elapsed * (s.total - s.done) / s.done / 60)} min left` : ""}. You can leave this tab; it keeps going. <button class="btn sm ghost" id="bxStop">Stop</button></p></div>`;
+    $("#bxStop").onclick = () => api("/api/bot/doombt", {stop: true});
+    DOOM = setTimeout(pollDoom, 1500); return;
+  }
+  if (s.result) drawDoom(s.result); else $("#bxOut").innerHTML = (s.error ? `<div class="card neg">${esc(s.error)}</div>` : "") + DOOM_INTRO;
+}
+const growth = v => `${v >= 0 ? "+" : "−"}${num(Math.abs(Math.exp(v) - 1) * 100, Math.abs(v) < 0.1 ? 1 : 0)}%`;      // cumulative log return, shown as a plain percent
+function doomCanvas(el, H) {
+  const cv = document.createElement("canvas"), W = Math.max(320, el.clientWidth || 900), k = window.devicePixelRatio || 1, css = getComputedStyle(document.documentElement);
+  cv.width = W * k; cv.height = H * k; cv.style.cssText = `width:100%;height:${H}px;display:block`; el.replaceChildren(cv);
+  const g = cv.getContext("2d"); g.scale(k, k); g.font = "11px system-ui, sans-serif";
+  return {g, W, H, c: n => css.getPropertyValue(n).trim()};
+}
+function fan(el, o) {                                // grey: many faint curves; lines: [{pts, color, w}] drawn on top; d: dates
+  const {g, W, H, c} = doomCanvas(el, o.h || 300), L = 52, R = 10, T = 10, B = 22;
+  const all = o.grey.concat(o.lines.map(l => l.pts)).flat(), lo = Math.min(0, ...all), hi = Math.max(0, ...all), span = (hi - lo) || 1;
+  const X = (i, n) => L + (W - L - R) * i / Math.max(1, n - 1), Y = v => T + (H - T - B) * (1 - (v - lo) / span);
+  g.fillStyle = c("--muted"); g.strokeStyle = c("--line"); g.lineWidth = 1; g.textAlign = "right"; g.textBaseline = "middle";
+  for (let i = 0; i <= 4; i++) { const v = lo + span * i / 4; g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(W - R, Y(v)); g.stroke(); g.fillText(growth(v), L - 6, Y(v)); }
+  g.strokeStyle = c("--line-2"); g.beginPath(); g.moveTo(L, Y(0)); g.lineTo(W - R, Y(0)); g.stroke();
+  g.textBaseline = "alphabetic"; [[0, "left"], [o.d.length >> 1, "center"], [o.d.length - 1, "right"]].forEach(([i, a]) => { g.textAlign = a; g.fillText(o.d[i] || "", X(i, o.d.length), H - 6); });
+  const draw = (pts, color, w, alpha) => { g.globalAlpha = alpha; g.strokeStyle = color; g.lineWidth = w; g.beginPath(); pts.forEach((v, i) => i ? g.lineTo(X(i, pts.length), Y(v)) : g.moveTo(X(i, pts.length), Y(v))); g.stroke(); };
+  o.grey.forEach(p => draw(p, c("--muted"), 1, 0.28));
+  o.lines.forEach(l => draw(l.pts, l.color, l.w || 2, 1)); g.globalAlpha = 1;
+}
+function hist(el, vals, real) {                      // where the real result sits among the shuffled ones
+  const {g, W, H, c} = doomCanvas(el, 120), L = 10, R = 10, T = 16, B = 20, lo = Math.min(real, ...vals), hi = Math.max(real, ...vals), span = (hi - lo) || 1, n = 30, bins = Array(n).fill(0);
+  vals.forEach(v => bins[Math.min(n - 1, Math.floor((v - lo) / span * n))]++);
+  const top = Math.max(1, ...bins), bw = (W - L - R) / n, X = v => L + (W - L - R) * (v - lo) / span;
+  g.fillStyle = c("--muted"); g.globalAlpha = 0.55; bins.forEach((b, i) => g.fillRect(L + i * bw + 1, H - B - (H - T - B) * b / top, bw - 2, (H - T - B) * b / top)); g.globalAlpha = 1;
+  g.strokeStyle = g.fillStyle = c("--bad-mark"); g.lineWidth = 2; g.beginPath(); g.moveTo(X(real), T - 4); g.lineTo(X(real), H - B); g.stroke();
+  g.textAlign = X(real) > W / 2 ? "right" : "left"; g.fillText(`real: ${num(real, 2)}`, X(real) + (X(real) > W / 2 ? -5 : 5), T - 4);
+  g.fillStyle = c("--muted"); g.textAlign = "left"; g.fillText(num(lo, 2), L, H - 5); g.textAlign = "right"; g.fillText(num(hi, 2), W - R, H - 5); g.textAlign = "center"; g.fillText("profit factor of each shuffled run", W / 2, H - 5);
+}
+function heat(r) {                                   // profit factor of every combination in the sweep: a plateau is good news, a lone spike is not
+  const [a, b] = r.names, uniq = k => [...new Set(r.sweep.map(s => s[k]))].sort((x, y) => x - y), as = uniq(a), bs = b ? uniq(b) : [null], best = r.insample.params;
+  const cell = (x, y) => { const s = r.sweep.find(s => s[a] === x && (!b || s[b] === y)); if (!s) return "<td></td>";
+    const on = s[a] === best[a] && (!b || s[b] === best[b]), t = Math.min(0.75, Math.abs(s.pf - 1) * 2.5);
+    return `<td style="text-align:center;background:rgba(${s.pf >= 1 ? "12,163,12" : "208,59,59"},${t.toFixed(2)});${on ? "outline:2px solid var(--ink);outline-offset:-2px;font-weight:700" : ""}" title="${esc(INFO.labels[a] || a)} ${x}${b ? `, ${esc(INFO.labels[b] || b)} ${y}` : ""}">${num(s.pf, 2)}</td>`; };
+  return `<div class="tablewrap" style="max-height:none;margin-top:8px"><table class="grid"><thead><tr><th class="l">${esc(INFO.labels[a] || a)}${b ? ` ↓ · ${esc(INFO.labels[b] || b)} →` : ""}</th>${b ? bs.map(y => `<th style="text-align:center">${y}</th>`).join("") : '<th style="text-align:center">Profit factor</th>'}</tr></thead>
+    <tbody>${as.map(x => `<tr><td class="l">${x}</td>${bs.map(y => cell(x, y)).join("")}</tr>`).join("")}</tbody></table></div>`;
+}
+function drawDoom(r) {
+  const i = r.insample, w = r.walk, lab = p => Object.entries(p).map(([k, v]) => `${esc(INFO.labels[k] || k)} ${v}`).join(", "), pv = p => num(p * 100, 1) + "%", red = "#d03b3b";
+  const sec = (n, title, sub) => `<h4 style="margin:18px 0 6px">${n} · ${title} <span class="muted">· ${sub}</span></h4>`;
+  $("#bxOut").innerHTML = `<div class="card"><h3>${esc(r.name)} <span class="muted">· in-sample ${esc(r.from)} to ${esc(r.split)}, walk-forward to ${esc(r.to)} · ${r.symbols} symbol${r.symbols === 1 ? "" : "s"} with a full history · ${r.perms} shuffles per test · ${r.seconds}s</span></h3>${demoNote(r.demo)}
+    <h4 style="margin:4px 0 6px">${r.qualifies ? '<span class="tag g">Passes all four steps</span>' : `<span class="tag r">Does not pass</span> <span class="muted">${r.checks.filter(c => !c.pass).length} of ${r.checks.length} checks failed</span>`}</h4>
+    <ul class="checks" style="margin:0 0 12px">${r.checks.map(c => `<li><span class="${c.pass ? "ok" : "no"}">${c.pass ? "✓" : "✗"}</span>${esc(c.name)} <span class="muted">· ${esc(c.detail)}</span></li>`).join("")}</ul>
+    <div class="mstats">${stat("Best in-sample settings", Object.values(i.params).join(" / "), `${Object.keys(i.params).map(k => esc(INFO.labels[k] || k)).join(" / ")} · profit factor ${num(i.pf, 2)}`)}${stat("In-sample p-value", pv(i.p), "1% or less passes", i.p <= 0.01 ? "--good" : "--bad")}${stat("Walk-forward profit factor", num(w.pf, 2), `${w.total >= 0 ? "+" : ""}${num(w.total, 1)}% on unseen bars`, w.pf > 1 ? "--good" : "--bad")}${stat("Walk-forward p-value", pv(w.p), "5% or less passes", w.p <= 0.05 ? "--good" : "--bad")}</div>
+    ${sec(1, "In-sample excellence", "red: the best settings · grey: every other combination in the sweep")}<div id="bx1"></div>${heat(r)}
+    <p class="hint" style="max-width:none">Profit factor is what the up bars made divided by what the down bars lost, after costs: 1.00 is nothing. The outlined cell is the best. Neighbours that are also above 1 are a plateau, which is good news; one good cell alone is a spike.</p>
+    ${sec(2, "In-sample permutation test", "red: the real best · grey: the best the same sweep found on each shuffled history")}<div id="bx2"></div><div id="bx2h"></div>
+    <p class="hint" style="max-width:none">The sweep did at least as well on ${i.perm_pf.filter(x => x >= i.pf).length} of ${r.perms} shuffled histories, so p = ${pv(i.p)}. A red line inside the grey cloud means the optimiser finds this much in noise.${r.perms > i.perm_curves.length ? ` ${i.perm_curves.length} of the ${r.perms} shuffled curves are drawn.` : ""}</p>
+    ${sec(3, "Walk-forward test", `red: settings re-picked every ${r.step} bars on past bars only · thin line: the best in-sample settings kept fixed`)}<div id="bx3"></div>
+    <div class="kv" style="margin-top:8px">${[["Walk-forward: profit factor / return / Sharpe", `${num(w.pf, 2)} / ${num(w.total, 1)}% / ${w.sharpe == null ? "–" : num(w.sharpe, 2)}`], ["Fixed in-sample settings on the same bars", `${num(w.fixed.pf, 2)} / ${num(w.fixed.total, 1)}% / ${w.fixed.sharpe == null ? "–" : num(w.fixed.sharpe, 2)}`],
+      [`Settings picked most often (${w.repicks} picks)`, w.used.map(u => { const {share, ...p} = u; return `${lab(p)}: ${share}%`; }).join(" · ")]].map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join("")}</div>
+    ${sec(4, "Walk-forward permutation test", "red: the real walk-forward · grey: the same walk-forward on shuffled unseen bars")}<div id="bx4"></div><div id="bx4h"></div>
+    <p class="hint" style="max-width:none">Walking forward did at least as well on ${w.perm_pf.filter(x => x >= w.pf).length} of ${r.perms} shuffled histories, so p = ${pv(w.p)}.</p>
+    <ul class="checks" style="margin:10px 0"><li><span class="unk">◆</span>This is DoomBT run number ${r.runs} of this rule on this computer. The walk-forward bars are only unseen once: if you change the rule because of what you saw here and run again, steps 3 and 4 become a second round of fitting, and the best of several runs is flattered.</li>
+      <li><span class="unk">◆</span>A shuffle keeps each symbol's overall rise or fall, so a rule that is simply long a rising market also makes money on the shuffles. Passing means the rule's timing added something on top of that.</li></ul>
+    <p class="hint" style="max-width:none">What this still flatters: today's symbol list with a full history only (no delisted names), closing prices with no spread, and the trade from one set of settings to the next at each re-pick is not charged. The pass marks are 1% in-sample and 5% walk-forward. Method after the Monte Carlo permutation tests published by <a href="https://github.com/neurotrader888/mcpt" target="_blank" rel="noopener">neurotrader888</a> (MIT licence); none of that code is used here.</p></div>${CREDIT}`;
+  fan($("#bx1"), {d: i.d, grey: i.others, lines: [{pts: i.curve, color: red}]});
+  fan($("#bx2"), {d: i.d, grey: i.perm_curves, lines: [{pts: i.curve, color: red}]}); hist($("#bx2h"), i.perm_pf, i.pf);
+  fan($("#bx3"), {d: w.d, grey: [], lines: [{pts: w.fixed.curve, color: getComputedStyle(document.documentElement).getPropertyValue("--ink").trim(), w: 1.5}, {pts: w.curve, color: red}], h: 260});
+  fan($("#bx4"), {d: w.d, grey: w.perm_curves, lines: [{pts: w.curve, color: red}]}); hist($("#bx4h"), w.perm_pf, w.pf);
 }
 
 // ---------------------------------------------------------------- Paper deploy
@@ -194,13 +273,14 @@ async function show(tab) {
     Object.assign(CFG, {kind: "basket", markets: [INFO.handoff.market], basket: INFO.handoff.symbols}); save(); INFO.handoff = null;
     window.showTab("bbacktest"); return run();
   }
-  const own = {bnautilus: drawNautilus, bhumming: drawHumming}[tab];
+  const own = {bnautilus: drawNautilus}[tab];
   $("#botCfg").hidden = !!own;
   clearInterval(TIMER);
   if (own) return own();
   $("#tab-" + tab).prepend($("#botCfg"));          // one settings card, moved to whichever Bot tab is open
   drawCfg();
   clearInterval(TIMER);
+  if (tab === "bdoombt") pollDoom();
   if (tab === "bdeploy") { loadPaper(); TIMER = setInterval(() => $("#tab-bdeploy").classList.contains("active") && loadPaper(), 60000); }
 }
 window.BOT = {show};

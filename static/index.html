@@ -62,9 +62,9 @@ window.addEventListener("error", function (e) {
   <button role="tab" data-tab="market">Market</button>
   <button role="tab" data-tab="bscreens">Screens</button>
   <button role="tab" data-tab="bbacktest">Backtest</button>
+  <button role="tab" data-tab="bdoombt" title="DoomBT: optimise a rule, then test whether the result is a real pattern or fitted noise">DoomBT</button>
   <button role="tab" data-tab="bdeploy" title="Bots running on pretend money, and what each one is doing right now">Paper deploy</button>
   <button role="tab" data-tab="bnautilus" title="NautilusTrader: an event-driven backtest and live-trading engine">NautilusTrader</button>
-  <button role="tab" data-tab="bhumming" title="Hummingbot: market-making and exchange bots for crypto">Hummingbot</button>
   <button role="tab" data-tab="calendar">Calendar</button>
   <button role="tab" data-tab="insiders">Insiders</button>
   <button role="tab" data-tab="value" title="A portfolio of stocks measured against plain cheapness and safety checks">Value</button>
@@ -131,9 +131,9 @@ window.addEventListener("error", function (e) {
   <!-- ================= BOT market: Screens, Backtest, Paper deploy (static/bot.js, scanner/bots.py) ================= -->
   <section id="tab-bscreens" class="tab"><div class="card" id="botCfg"></div><div id="bsOut"></div></section>
   <section id="tab-bbacktest" class="tab"><div id="bbOut"></div></section>
+  <section id="tab-bdoombt" class="tab"><div id="bxOut"></div></section>
   <section id="tab-bdeploy" class="tab"><div id="bdOut"></div></section>
   <section id="tab-bnautilus" class="tab"><div id="bnOut"></div></section>
-  <section id="tab-bhumming" class="tab"><div id="bhOut"></div></section>
 
   <!-- ================= TELEVISION (static/tv.js, scanner/television.py) ================= -->
   <section id="tab-tv" class="tab">

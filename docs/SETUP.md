@@ -571,7 +571,7 @@ numeric column and a CSV download; a result with `strike`, `dte` and `implied_vo
 ## 14. The Bot market: add a bot
 
 **What exists.** Markets menu → **Bot** runs rule-based bots on daily bars from the price caches of the other
-markets (it downloads nothing itself). Tabs: **Screens** (what each bot would hold today), **Backtest**, **Paper
+markets (it downloads nothing itself). Tabs: **Screens** (what each bot would hold today), **Backtest**, **DoomBT** (see below), **Paper
 deploy** (pretend money, followed forward, with a kill switch) and **Notes** (70 notes on the maths, seeded from
 `docs/bot-notes/` into `vault-bot/`).
 
@@ -607,10 +607,27 @@ def weights_mybot(close, p, year):
 
 **Things to know.** Bots only move when prices do: update a market's prices in that market. Fills are at the close
 with a flat cost, which is optimistic. Sections 13 to 15 of the reference (order books, market making, option bots)
-need live exchange feeds or option data the bots do not have, so they are notes only; NautilusTrader and Hummingbot
-are the open-source projects to look at for real execution and market making. Nothing here places an order.
+need live exchange feeds or option data the bots do not have, so they are notes only; NautilusTrader
+is the open-source project to look at for real execution and market making. Nothing here places an order.
 
-**Check it:** `python -m scanner.quant && python -m scanner.bots`, then run your bot in the Backtest tab on demo data.
+**DoomBT: is an optimised rule real, or fitted noise?** Markets menu → Bot → **DoomBT** (`scanner/doombt.py`) puts a
+rule through four steps, after the Monte Carlo permutation tests published by
+[neurotrader888](https://github.com/neurotrader888/mcpt):
+
+1. **In-sample excellence.** Sweeps one or two settings over the first part of the history and keeps the best by
+   profit factor (what the up bars made divided by what the down bars lost, after costs).
+2. **In-sample permutation test.** Shuffles that history (the daily moves in a random order, the same order for every
+   symbol) and sweeps again, 200 times by default. The p-value is the share of shuffles on which the sweep did as
+   well. Pass mark: 1%.
+3. **Walk-forward test.** Re-picks the settings every 21 bars on past bars only and trades the next stretch.
+4. **Walk-forward permutation test.** Shuffles only the unseen bars and walks forward again. Pass mark: 5%.
+
+It works on every rule in `RANGES` at the top of the file (not pairs or the basket). To make your own bot sweepable,
+add a line there: `"my_bot": [("lookback", 20, 250)]`. A run is combinations × shuffles × 2 backtests in a background
+thread, capped at 40,000. Two years of cache is thin: use **Download 10 years of history** on the Backtest tab first.
+The walk-forward bars are only unseen once, so the tab counts your runs per rule.
+
+**Check it:** `python -m scanner.quant && python -m scanner.bots && python -m scanner.doombt`, then run your bot in the Backtest tab on demo data.
 
 ## 15. Television
 
