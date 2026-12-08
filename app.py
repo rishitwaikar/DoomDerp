@@ -31,6 +31,10 @@ def quit_now(*_):
         sys.modules["scanner.television"].stop()
     except Exception:  # noqa: not loaded yet, or nothing to stop
         pass
+    try:                                             # and the globe on the Flows tab
+        sys.modules["scanner.globe"].stop()
+    except Exception:  # noqa
+        pass
     try:                                             # and the live node: with the app gone, nobody could approve or halt anything
         sys.modules["scanner.live"].stop_node()
     except Exception:  # noqa
@@ -66,7 +70,7 @@ AUTO_DEMO = ("SCANNER_MOCK" not in os.environ and "--check" not in sys.argv and 
 if AUTO_DEMO:
     os.environ["SCANNER_MOCK"] = "1"              # read by scanner/sources.py when it is imported below
 
-from scanner import assistant, bots, credit, doombt, events, filings, lab, live, markets, metrics, obbdata, obbx, portfolio, research, sources, stage, television, value  # noqa: E402
+from scanner import assistant, bots, credit, doombt, events, filings, globe, lab, live, markets, metrics, obbdata, obbx, portfolio, research, series, sources, stage, television, value  # noqa: E402
 from scanner import engine as eng  # noqa: E402
 from scanner import insiders as insidersmod  # noqa: E402
 from scanner import options as optmod  # noqa: E402
@@ -95,6 +99,7 @@ filings.use(eng.load_settings().get("edgar_identity"), os.path.join(HERE, "data"
 if eng.load_settings().get("tv_autostart") and television.exe():
     threading.Thread(target=lambda: television.serve() if True else None, daemon=True).start()      # Settings > Television: start it with the app
 if "--check" not in sys.argv:
+    threading.Thread(target=series.watch, daemon=True).start()       # DoomBot > Flows: one line a day for every outside series (scanner/series.py)
     threading.Thread(target=lab.watch, daemon=True).start()          # DoomBot > Agent: recipes an AI agent drops into data/bot/lab/inbox/
 signal.signal(signal.SIGINT, quit_now)               # again: OpenBB installs its own Ctrl+C handler when it loads
 ENGINE = eng.Engine()
@@ -236,7 +241,18 @@ def restart(drop=()):
     env = {k: v for k, v in os.environ.items() if k not in drop}
     env["NO_BROWSER"] = "1"                            # the page is already open
     def again():
-        os.closerange(3, 4096)                       # sockets and cache files the libraries opened would otherwise pile up in the new copy, restart after restart
+        # Sockets and cache files the libraries opened would otherwise pile up in the new copy, restart after restart. They are marked
+        # to close at the switch, not closed here: macOS guards some descriptors its own libraries open (after any network call),
+        # and closing one of those by hand kills the process on the spot ("Python quit unexpectedly").
+        try:
+            import fcntl
+            for fd in range(3, 4096):
+                try:
+                    fcntl.fcntl(fd, fcntl.F_SETFD, fcntl.fcntl(fd, fcntl.F_GETFD) | fcntl.FD_CLOEXEC)
+                except OSError:
+                    pass
+        except ImportError:                          # Windows has no fcntl, and no guarded descriptors either
+            os.closerange(3, 4096)
         os.execve(sys.executable, [sys.executable, os.path.abspath(__file__)] + sys.argv[1:], env)
     threading.Timer(0.5, again).start()
 
@@ -387,6 +403,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, dict(bots.info(), doombt={"ranges": doombt.RANGES, "max_perms": doombt.MAX_PERMS}))
             if u.path == "/api/live":                         # DoomBot > Live trader (scanner/live.py)
                 return self._send(200, live.view())
+            if u.path == "/api/flows":                        # DoomBot > Flows: the outside series and the globe (scanner/series.py, scanner/globe.py)
+                if q.get("headlines"):                        # the newest articles for one news search
+                    try:
+                        return self._send(200, series.headlines(q["headlines"]))
+                    except ValueError as e:
+                        return self._send(200, {"error": str(e)})
+                return self._send(200, dict(series.view(), globe=globe.status()))
             if u.path == "/api/bot/lab":                      # DoomBot > Agent: the hypotheses tested so far, or one full result (scanner/lab.py)
                 return self._send(200, (lab.run_of(q.get("id")) or {"error": "No such run."}) if q.get("id") else lab.status())
             if u.path == "/api/bot/doombt":                   # progress and result of a DoomBT run (scanner/doombt.py)
@@ -608,8 +631,29 @@ class Handler(BaseHTTPRequestHandler):
                         live.start_node()
                     elif what == "stop":
                         live.stop_node()
+                    elif what == "wallet_new":                 # browser wallet: returns the message for the wallet to sign
+                        return self._send(200, {"ok": True, "message": live.wallet_new(b.get("owner"))})
+                    elif what == "wallet_done":
+                        live.wallet_done(b.get("signature"), b.get("chain"))
+                    elif what == "wallet_forget":
+                        live.wallet_forget()
                     else:
                         return self._send(200, {"error": "Unknown action."})
+                    return self._send(200, {"ok": True})
+                except ValueError as e:
+                    return self._send(200, {"error": str(e)})
+            if u.path == "/api/flows":                         # Flows tab: every action is a press of a button on the page
+                try:
+                    what = b.get("what")
+                    if what == "refresh":
+                        if not series.spawn(True):
+                            return self._send(200, {"error": "Demo mode has no feeds to ask." if sources.MOCK else "The feeds are being read right now."})
+                    elif what == "globe_start":
+                        globe.start(PORT)
+                    elif what == "globe_stop":
+                        globe.stop()
+                    else:
+                        series.configure(what, b)
                     return self._send(200, {"ok": True})
                 except ValueError as e:
                     return self._send(200, {"error": str(e)})
@@ -633,6 +677,8 @@ class Handler(BaseHTTPRequestHandler):
                         elif not doombt.start(str(b.get("kind")), mids, b.get("params"), b.get("sweep"), b.get("train"), b.get("step"), b.get("perms")):
                             return self._send(200, dict(doombt.status(), error="A DoomBT run is already going. Wait for it, or stop it."))
                         return self._send(200, doombt.status())
+                    if u.path == "/api/bot/compare":           # how alike the rules are, and what a mix of them would have done
+                        return self._send(200, bots.compare(mids, b.get("params")))
                     if u.path == "/api/bot/backtest":
                         return self._send(200, bots.backtest(str(b.get("kind")), mids, b.get("params")))
                 except ValueError as e:

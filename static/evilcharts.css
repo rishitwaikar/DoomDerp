@@ -42,7 +42,8 @@ b, strong { color:var(--fig); font-weight:600; }
 .top .sub { color:var(--muted); }
 
 /* ---------- tabs: segmented pills, active = green ---------- */
-.tabs { background:transparent !important; border-bottom:1px solid var(--line); gap:4px; padding:8px 18px !important; }
+.tabs { background:rgba(0,0,0,.82) !important; backdrop-filter:blur(12px) saturate(1.4); top:72px !important;       /* under the taller header of this theme, and not see-through: the page scrolls behind it */
+  border-bottom:1px solid var(--line); gap:4px; padding:8px 18px !important; }
 .tabs button {
   color:var(--ink-2); border:1px solid transparent !important; border-radius:999px !important; padding:5px 14px !important;
   background:transparent; font-weight:500; transition:background .15s, color .15s;

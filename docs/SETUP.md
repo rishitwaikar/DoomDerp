@@ -630,10 +630,31 @@ with the Hyperliquid adapter, started from the tab as its own process. Every few
 status `approved` in its own mode, marks it `sent` before anything goes out (so a crash cannot send it twice), takes a
 last look at each order (`vet()`: live price within 2% of the approved price, size within the limit) and submits market
 orders; a flatten batch is sent reduce-only. Keys come from the environment (`HYPERLIQUID_TESTNET_PK`, `HYPERLIQUID_PK`,
-and `HYPERLIQUID_ACCOUNT_ADDRESS` for an agent wallet), never from a file. Real money is refused until `state.json`
+and `HYPERLIQUID_ACCOUNT_ADDRESS` for an agent wallet) or, with a browser wallet, from `data/live/agent-<mode>.json`:
+`live.wallet_new()` makes a trade-only key there (mode 0600), the page asks the wallet to sign Hyperliquid's
+`ApproveAgent` message (`typed()` in `static/live.js`), `live.wallet_done()` posts the signature, and `start_node()`
+hands the key to the live node's environment. The key is never sent to the page or written to the log. Real money is refused until `state.json`
 records a filled test-network order. For another venue, copy `livenode.py` and swap the adapter; `live.coin()` maps this
 app's symbols to the venue's. The live node's connection, order submission and fill handling have not been run against
 Hyperliquid by the author: treat the first test-network session as the test.
+
+**The universe, the stability checks and combining.** `universe()` in `scanner/bots.py` returns every symbol that was
+ever among a market's `n` most traded, plus a true/false table `ok` saying when: it is re-picked on the first bar of
+each month from the `RANK` bars of dollar volume before it. Every weights function takes `ok` as its fourth argument
+and must not hold a symbol where it is false (`_elig()` does the check; the self-check proves it for each rule). A new
+rule that ranks or selects symbols must apply it before ranking. `report()` adds the Sharpe of each third of the record
+and of calm, normal and rough benchmark markets; `scorecard()` wants all of them above zero. `compare()` runs the rules
+in `COMBINE` on the same bars; `weights_combo()` adds their books. "Download 10 years of history" now fetches three
+times `n` symbols per market, so the older months have a wider field to pick from: press it again after updating.
+
+**Outside series.** `scanner/series.py` keeps `data/bot/lab/series/<name>.csv` (lines `YYYY-MM-DD,number`).
+`log_daily()` runs the feeds in `FEEDS` once a day from a background thread; each returns how many series it wrote and
+fails on its own. To add a feed, write `feed_x(get=_get)` that calls `save(name, {date: value}, title, source)` and
+register it in `FEEDS`; pass `lag=` (days the source takes to publish), so a rule never uses a number before it was out.
+`layers()` there turns the newest numbers into at most 24 arrows and labels per layer for the globe; add a layer by
+adding a block to it (`static/flows.js` draws whatever it returns). `weights_outside()` in `scanner/bots.py` reads a series one bar late and holds the universe long
+or short on its z-score. `scanner/globe.py` starts God's Eye View (`npm run dev` in `gods-eye-view/`, port 8767) with
+`GEV_EMBED_FRAME_ANCESTORS` set to this app's address, and `static/flows.js` moves it by posting `gev:view` messages.
 
 **Stage 3, NautilusTrader.** `replay()` in `scanner/nautilus.py` takes the weights a rule produced and trades them
 inside a NautilusTrader simulated exchange: one market order per position change, filled at the next bar's open, in

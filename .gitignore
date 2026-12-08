@@ -15,3 +15,5 @@ vault-*/
 node_modules/
 package.json
 package-lock.json
+# God's Eye View, cloned here by you for the globe on the Flows tab
+gods-eye-view/

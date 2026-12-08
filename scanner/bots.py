@@ -31,7 +31,8 @@ from . import markets, nautilus, quant, sources
 
 ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
 DIR = os.path.join(ROOT, "bot")
-COMMON = {"n": 30, "cost_bps": 5.0}          # symbols taken per market (the most traded); one-way cost per unit traded [17.1, 17.2]
+COMMON = {"n": 30, "cost_bps": 5.0}          # symbols taken per market (the most traded as of each month); one-way cost per unit traded [17.1, 17.2]
+RANK = 60                                     # bars of dollar volume behind "most traded"
 
 
 # ---------------------------------------------------------------- prices: the other markets' caches, read-only
@@ -73,20 +74,19 @@ def _pick(prices, long, t):
 
 
 def universe(mid, n, basket=None):
-    """(closes of the n most-traded symbols, benchmark closes, {symbol: name}, is_demo) for one market, or None.
-    With `basket` (a list of symbols) it is those symbols instead, as far as the cache has them."""
+    """(closes, benchmark closes, {symbol: name}, is_demo, eligible) for one market, or None.
+    The universe is chosen as of each date, not with hindsight: on the first bar of every month the n symbols with the largest
+    dollar volume over the RANK bars before it become eligible until the next month. `closes` holds every symbol that was ever
+    eligible; `eligible` is the true/false table that says when. A symbol that stopped trading stays in for the time it was there.
+    shortcut: a symbol that is no longer in the market's cache at all (delisted before it was first loaded) is still missing;
+    that needs a paid point-in-time database.
+    With `basket` (a list of symbols) the universe is those symbols, as far as the cache has them, and `eligible` is None."""
     prices, demo = load_market(mid)
     if not prices:
         return None
     m = markets.MARKETS[mid]
     bench = m["bench"][0][0]
     skip = {s for s, _ in m["bench"]} - ({x[0] for x in m.get("symbols", ())} if mid != "us" else set())      # index ETFs and pure indexes stay out
-    latest = max(df.index[-1] for df in prices.values() if len(df))
-    live = [(float((df["Close"] * df["Volume"]).iloc[-20:].mean()), t) for t, df in prices.items()
-            if t not in skip and not t.startswith("^") and len(df) >= 300 and (latest - df.index[-1]).days <= 10]
-    pick = [t for _, t in sorted(live, key=lambda x: (-x[0], x[1]))[: int(n)]]
-    if basket:
-        pick = [t for t in dict.fromkeys(basket) if t in prices and len(prices[t]) >= 60]
     try:
         with open(_path(mid, demo, "universe.json")) as f:
             names = {r["ticker"]: r.get("name") or "" for r in json.load(f).get("rows", [])}
@@ -95,17 +95,32 @@ def universe(mid, n, basket=None):
     long = {} if demo else _long(mid)
     best = lambda t: _pick(prices, long, t)
     b = best(bench)["Close"].rename(bench) if bench in prices else None
-    return pd.DataFrame({t: best(t)["Close"] for t in pick}), b, names, demo
+    if basket:
+        pick = [t for t in dict.fromkeys(basket) if t in prices and len(prices[t]) >= 60]
+        return pd.DataFrame({t: best(t)["Close"] for t in pick}), b, names, demo, None
+    key = (_path(mid, demo), os.path.getmtime(_path(mid, demo)), len(long), int(n))
+    if _CACHE.get(("pit", mid), (None,))[0] != key:                             # ranking a few thousand symbols takes a moment: once per cache file
+        bars = {t: best(t) for t, df in prices.items() if t not in skip and not t.startswith("^") and len(df) >= 300}
+        close = pd.DataFrame({t: df["Close"] for t, df in bars.items()})
+        dv = pd.DataFrame({t: df["Close"] * df["Volume"] for t, df in bars.items()}).rolling(RANK, min_periods=20).mean().shift(1)      # shift: only earlier bars
+        month = close.index.to_period("M")
+        first = np.r_[True, month[1:] != month[:-1]]
+        ok = (dv.rank(axis=1, ascending=False) <= int(n))[first].reindex(close.index).ffill().fillna(False).astype(bool) & close.notna()
+        ok = ok.loc[:, ok.any()]
+        _CACHE[("pit", mid)] = (key, close[ok.columns], ok)
+    _, close, ok = _CACHE[("pit", mid)]
+    return close, b, names, demo, ok
 
 
 def panel(mids, n, basket=None):
     """Closes of every ticked market side by side on one calendar. Returns a dict, or raises ValueError when there is no data."""
-    cols, meta, names, demo, bench, bmid = [], {}, {}, [], None, None
+    cols, oks, meta, names, demo, bench, bmid = [], [], {}, {}, [], None, None
     for mid in mids:
         u = universe(mid, n, basket) if mid in markets.MARKETS and mid != "bot" else None
         if u is None or u[0].empty:
             continue
         cols.append(u[0])
+        oks.append(u[0].notna() if u[4] is None else u[4])
         meta.update({t: mid for t in u[0].columns})
         names.update(u[2])
         demo += [mid] if u[3] else []
@@ -117,8 +132,10 @@ def panel(mids, n, basket=None):
         raise ValueError("No prices for the ticked markets yet. Open one of them in the Markets menu and let it load (demo data is enough to try this).")
     close = pd.concat(cols, axis=1).sort_index().ffill(limit=5)
     close = close.loc[:, ~close.columns.duplicated()]
+    ok = pd.concat(oks, axis=1).sort_index()
+    ok = ok.loc[:, ~ok.columns.duplicated()].reindex(index=close.index, columns=close.columns).ffill(limit=5).fillna(False).astype(bool)
     span = max(1.0, (close.index[-1] - close.index[0]).days / 365.25)
-    return {"close": close, "meta": meta, "names": names, "demo": demo, "year": len(close) / span,          # year: bars a year on this calendar (252, or 365 with crypto)
+    return {"close": close, "ok": ok, "pit": not basket, "meta": meta, "names": names, "demo": demo, "year": len(close) / span,          # year: bars a year on this calendar (252, or 365 with crypto)
             "bench": None if bench is None else bench.reindex(close.index.union(bench.index)).ffill(),          # its own full history, on the shared calendar
             "bench_market": bmid}
 
@@ -131,17 +148,22 @@ def _risk_scale(close, year, target, cap=2.0):
     return (target / vol).clip(upper=cap).where(vol > 0), vol
 
 
+def _elig(close, ok):
+    """Where a symbol may be held: it has a price and, with a point-in-time universe, it was among the most traded then."""
+    return close.notna() if ok is None else close.notna() & ok.reindex(index=close.index, columns=close.columns).fillna(False).astype(bool)
+
+
 def _cap_gross(w, limit=1.0):
     return w.div((w.abs().sum(axis=1) / limit).clip(lower=1.0), axis=0)          # never more than 1x the capital in total
 
 
-def weights_zscore(close, p, year):
+def weights_zscore(close, p, year, ok=None):
     """Buy what is stretched far below its own average, short what is far above, close when it comes back [3.1, 6.3]."""
     lp = np.log(close)
     z = (lp - lp.rolling(int(p["window"])).mean()) / lp.rolling(int(p["window"])).std()
     pos = pd.DataFrame({c: quant.spread_positions(z[c].values, p["z_in"], p["z_out"]) for c in close}, index=close.index)
     scale, vol = _risk_scale(close, year, p["target_vol"])
-    w = _cap_gross((pos * scale / p["slots"]).fillna(0.0))
+    w = _cap_gross((pos * scale / p["slots"]).where(_elig(close, ok)).fillna(0.0))
     watch = lambda v: "Short" if v > p["z_in"] else "Long" if v < -p["z_in"] else "Watch short" if v > p["z_in"] - 0.5 else "Watch long" if v < -p["z_in"] + 0.5 else "Flat"
     rows = [{"sym": c, "ind": z[c].iloc[-1], "ind_name": "z-score", "vol": vol[c].iloc[-1],
              "signal": ("Long" if pos[c].iloc[-1] > 0 else "Short" if pos[c].iloc[-1] < 0 else watch(z[c].iloc[-1])) if z[c].iloc[-1] == z[c].iloc[-1] else "No data",
@@ -149,33 +171,35 @@ def weights_zscore(close, p, year):
     return w, rows
 
 
-def weights_ma_cross(close, p, year):
+def weights_ma_cross(close, p, year, ok=None):
     """Long while the fast average is above the slow one, short while below [8.1]."""
     f, s = close.ewm(span=int(p["fast"]), adjust=False).mean(), close.ewm(span=int(p["slow"]), adjust=False).mean()
-    pos = np.sign(f - s).where(close.notna() & (close.notna().cumsum() > p["slow"]), 0.0)
+    e = _elig(close, ok)
+    pos = np.sign(f - s).where(e & (close.notna().cumsum() > p["slow"]), 0.0)
     scale, vol = _risk_scale(close, year, p["target_vol"])
-    w = _cap_gross((pos * scale).div(close.notna().sum(axis=1).clip(lower=1), axis=0).fillna(0.0))
+    w = _cap_gross((pos * scale).div(e.sum(axis=1).clip(lower=1), axis=0).fillna(0.0))
     gap = (f / s - 1) * 100
     rows = [{"sym": c, "ind": gap[c].iloc[-1], "ind_name": "fast vs slow %", "vol": vol[c].iloc[-1], "signal": "Long" if pos[c].iloc[-1] > 0 else "Short" if pos[c].iloc[-1] < 0 else "Flat",
              "why": f"{int(p['fast'])}-bar average is {gap[c].iloc[-1]:+.1f}% against the {int(p['slow'])}-bar: flips when they cross"} for c in close]
     return w, rows
 
 
-def weights_tsmom(close, p, year):
+def weights_tsmom(close, p, year, ok=None):
     """Long what has risen over the lookback, short what has fallen, every position at the same risk [8.2]."""
     past = np.log(close).diff().rolling(int(p["lookback"])).sum()
-    pos = np.sign(past).fillna(0.0)
+    e = _elig(close, ok)
+    pos = np.sign(past).where(e).fillna(0.0)
     scale, vol = _risk_scale(close, year, p["target_vol"])
-    w = _cap_gross((pos * scale).div(close.notna().sum(axis=1).clip(lower=1), axis=0).fillna(0.0))
+    w = _cap_gross((pos * scale).div(e.sum(axis=1).clip(lower=1), axis=0).fillna(0.0))
     rows = [{"sym": c, "ind": (math.exp(past[c].iloc[-1]) - 1) * 100 if past[c].iloc[-1] == past[c].iloc[-1] else None, "ind_name": f"{int(p['lookback'])}-bar return %", "vol": vol[c].iloc[-1],
              "signal": "Long" if pos[c].iloc[-1] > 0 else "Short" if pos[c].iloc[-1] < 0 else "Flat", "why": "follows the sign of its own past return: flips when that return crosses zero"} for c in close]
     return w, rows
 
 
-def weights_xsmom(close, p, year):
+def weights_xsmom(close, p, year, ok=None):
     """Rank everything by past return, own the top half and short the bottom half in proportion to rank, re-rank every `hold` bars [8.3]."""
     skip, hold = int(p["skip"]), max(1, int(p["hold"]))
-    past = close.shift(skip) / close.shift(skip + int(p["lookback"])) - 1                 # skip the latest bars: they tend to reverse
+    past = (close.shift(skip) / close.shift(skip + int(p["lookback"])) - 1).where(_elig(close, ok))          # skip the latest bars: they tend to reverse
     centred = past.rank(axis=1).sub((past.notna().sum(axis=1) + 1) / 2, axis=0)
     w = centred.div(centred.abs().sum(axis=1).replace(0, np.nan), axis=0)
     w = w.iloc[::hold].reindex(close.index).ffill().fillna(0.0)                           # held between rebalances
@@ -227,10 +251,10 @@ def weights_pairs(close, p, year, pairs=()):
     return w, rows
 
 
-def weights_near_high(close, p, year):
+def weights_near_high(close, p, year, ok=None):
     """On the first bar of each month, hold the `top` symbols that are within 5% of their one-year high, strongest six-month return first; equal money."""
     look = int(p["lookback"])
-    score = (close / close.shift(look // 2) - 1).where(close >= 0.95 * close.rolling(look).max())
+    score = (close / close.shift(look // 2) - 1).where((close >= 0.95 * close.rolling(look).max()) & _elig(close, ok))
     month = close.index.to_period("M")
     first = np.r_[False, month[1:] != month[:-1]]                                        # known on the day itself: no peeking at the calendar ahead
     rank = score.rank(axis=1, ascending=False)
@@ -242,7 +266,7 @@ def weights_near_high(close, p, year):
     return w, rows
 
 
-def weights_sma_trend(close, p, year):
+def weights_sma_trend(close, p, year, ok=None):
     """Hold the benchmark while it closed above its long simple moving average, otherwise cash. `close` is the benchmark alone."""
     sma = close.rolling(int(p["slow"])).mean()
     w = (close > sma).astype(float)
@@ -252,7 +276,7 @@ def weights_sma_trend(close, p, year):
     return w, rows
 
 
-def weights_basket(close, p, year):
+def weights_basket(close, p, year, ok=None):
     """Hold every symbol of the basket in equal money, rebalanced every bar. `close` is the basket alone (see universe)."""
     have = close.notna()
     w = have.div(have.sum(axis=1).replace(0, np.nan), axis=0).fillna(0.0)
@@ -260,6 +284,49 @@ def weights_basket(close, p, year):
     rows = [{"sym": c, "ind": (close[c].iloc[-1] / close[c].iloc[-1 - back] - 1) * 100, "ind_name": "one-year return %", "vol": float(close[c].pct_change().std() * math.sqrt(year)),
              "signal": "Long", "why": "one equal share of the basket"} for c in close]
     return w, rows
+
+
+def weights_outside(close, p, year, ok=None):
+    """Hold the whole universe long while an outside series (scanner/series.py: ships through a strait, news volume, the moon...)
+    stands above its own recent average, short while it stands below; or the other way round. The series is read a bar late,
+    so a number published during the day is never used before it existed."""
+    from . import series
+    x = series.load(p["series"])
+    x.index = x.index + pd.Timedelta(days=series.lag(p["series"]))                                 # a value counts from the day it was published, not the day it describes
+    x = x.reindex(close.index.union(x.index)).ffill(limit=45).reindex(close.index).shift(1)          # monthly series stay in force between readings; silent for 45 days, the rule steps aside
+    look = int(p["lookback"])
+    z = (x - x.rolling(look).mean()) / x.rolling(look).std()
+    side = (np.sign(z).where(z.abs() > p["z_in"], 0.0) * (-1.0 if p["against"] else 1.0)).fillna(0.0)
+    e = _elig(close, ok)
+    scale, vol = _risk_scale(close, year, p["target_vol"])
+    w = _cap_gross(scale.where(e).mul(side, axis=0).div(e.sum(axis=1).clip(lower=1), axis=0).fillna(0.0))
+    now = z.iloc[-1]
+    rows = [{"sym": c, "ind": now, "ind_name": f"{p['series']} z-score", "vol": vol[c].iloc[-1], "signal": "Long" if w[c].iloc[-1] > 0 else "Short" if w[c].iloc[-1] < 0 else "Flat",
+             "why": f"{p['series']} is {now:+.2f} deviations from its {look}-bar average: {'against' if p['against'] else 'with'} it beyond ±{p['z_in']:g}" if now == now else f"{p['series']} has no recent value"} for c in close]
+    return w, rows
+
+
+COMBINE = ("tsmom", "ma_cross", "zscore", "xsmom", "near_high")       # rules on the same universe: their books can be added
+
+
+def weights_combo(close, p, year, ok=None):
+    """Several rules at once: each runs on its usual settings and the books are added in the shares you give. Rules that do not
+    move together make a steadier whole than any one of them [4.4]."""
+    share = {k: p.get("w_" + k, 0.0) for k in COMBINE}
+    total = sum(share.values())
+    if total <= 0:
+        raise ValueError("Give at least one rule a share above zero.")
+    w, rows = pd.DataFrame(0.0, index=close.index, columns=close.columns), {}
+    for k, x in share.items():
+        if x > 0:
+            wk, rk = KINDS[k]["fn"](close, dict(COMMON, **KINDS[k]["params"]), year, ok)
+            w += wk * (x / total)
+            for r in rk:
+                if r["signal"] in ("Long", "Short"):
+                    rows.setdefault(r["sym"], []).append(f"{KINDS[k]['name']}: {r['signal'].lower()}")
+    rows = [{"sym": c, "ind": float(w[c].iloc[-1]) * 100, "ind_name": "net weight %", "vol": None, "signal": "Long" if w[c].iloc[-1] > 1e-9 else "Short" if w[c].iloc[-1] < -1e-9 else "Flat",
+             "why": "; ".join(rows.get(c, [])) or "no rule holds it"} for c in close]
+    return _cap_gross(w), rows
 
 
 KINDS = {
@@ -284,13 +351,20 @@ KINDS = {
     "sma_trend": {"name": "Benchmark above its 200-bar average", "fn": weights_sma_trend, "bench": True, "notes": ["8.1 Moving averages (SMA and EMA)"],
                   "desc": "Holds the first ticked market's benchmark while it closed above its 200-bar simple moving average, otherwise cash.",
                   "params": {"slow": 200}},
+    "combo": {"name": "Several rules combined", "fn": weights_combo, "notes": ["4.4 Portfolio variance", "4.2 Pearson correlation"],
+              "desc": "Runs several rules at once on their usual settings and adds their books in the shares you set (0 leaves a rule out). 'Compare the rules' below shows which ones move apart.",
+              "params": {"w_tsmom": 1, "w_ma_cross": 0, "w_zscore": 1, "w_xsmom": 1, "w_near_high": 0}},
+    "outside": {"name": "Follow an outside series", "fn": weights_outside, "notes": ["3.1 Z-score", "16.2 Multiple testing", "11.3 Volatility targeting"],
+                "desc": "Long the whole universe while a series from the Flows tab (ship traffic, news volume, the moon, a file of yours) is above its own recent average, short while below; or the reverse. Most such links are chance: let DoomBT judge.",
+                "params": {"lookback": 30, "z_in": 0.5, "against": 0, "target_vol": 0.15}},
     "xsmom": {"name": "Cross-sectional momentum", "fn": weights_xsmom, "notes": ["8.3 Cross-sectional momentum"],
               "desc": "Ranks every symbol by past return, owns the winners and shorts the losers in equal money, and re-ranks on a schedule.",
               "params": {"lookback": 126, "skip": 5, "hold": 21}},
 }
 PARAM_LABELS = {"window": "Lookback (bars)", "z_in": "Enter beyond z", "z_out": "Leave inside z", "slots": "Positions at once", "target_vol": "Yearly volatility per position",
                 "max_pairs": "Pairs per market", "form": "Bars used to pick pairs", "fast": "Fast average (bars)", "slow": "Slow average (bars)", "lookback": "Lookback (bars)",
-                "skip": "Skip latest bars", "hold": "Re-rank every (bars)", "top": "Hold top N", "n": "Symbols per market", "cost_bps": "Cost per trade (bps, one way)"}
+                "skip": "Skip latest bars", "hold": "Re-rank every (bars)", "top": "Hold top N", "against": "Trade against it (1) or with it (0)", "w_tsmom": "Share: time-series momentum", "w_ma_cross": "Share: moving-average crossover", "w_zscore": "Share: z-score mean reversion",
+                "w_xsmom": "Share: cross-sectional momentum", "w_near_high": "Share: near one-year highs", "n": "Symbols per market", "cost_bps": "Cost per trade (bps, one way)"}
 
 
 def clean(kind, params):
@@ -311,6 +385,10 @@ def clean(kind, params):
         p["basket"] = [s for s in dict.fromkeys(str(x).strip().upper() for x in (got if isinstance(got, list) else []))if re.fullmatch(r"[A-Z0-9.\-^=&]{1,20}", s)][:60]
         if not p["basket"]:
             raise ValueError("Type the basket's symbols first (as the market writes them, for example SHEL.L or ITC.NS).")
+    if kind == "outside":                            # the other parameter that is not a number: which series
+        p["series"], p["against"] = str(params.get("series") or ""), 1.0 if p["against"] else 0.0
+        if not re.fullmatch(r"[a-z0-9_]{1,40}", p["series"]):
+            raise ValueError("Pick an outside series first (the Flows tab lists them).")
     for k in ("window", "slots", "fast", "slow", "lookback", "hold", "form", "max_pairs", "top"):
         if k in p:
             p[k] = max(2, min(600, int(p[k])))
@@ -325,7 +403,7 @@ def run_weights(kind, pn, p, pairs=None):
         pn.update(close=b.to_frame(), meta={b.name: pn["bench_market"]}, bench=pn["bench"].reindex(b.index))
     if kind == "pairs":
         return weights_pairs(pn["close"], p, pn["year"], pairs or [])
-    return KINDS[kind]["fn"](pn["close"], p, pn["year"])
+    return KINDS[kind]["fn"](pn["close"], p, pn["year"], pn.get("ok"))
 
 
 # ---------------------------------------------------------------- the engine: yesterday's weights earn today's returns
@@ -356,8 +434,15 @@ def report(r, bench_r, year, turn, trials=1):
            "t": num(quant.t_stat(r.values)), "sharpe_t": num(quant.sharpe_t(sr, years)), "psr": pct(quant.psr(r.values)),
            "kelly": num(drag["kelly"]), "drag": pct(drag["drag"]), "var95": pct(var, 2), "es95": pct(es, 2),
            "turnover": num(float(turn.mean() * year), 1), "cost_drag": None, "trials": trials, "fake": pct(quant.false_positive(trials), 0)}
+    part = lambda x: num(quant.sharpe(x, year)) if len(x) >= 20 and x.std() > 0 else None
+    out["thirds"] = [part(x) for x in np.array_split(r.values, 3)]                       # the same rule, early, middle and late: does it hold over time?
+    out["regimes"] = None
     if bench_r is not None and bench_r.abs().sum() > 0:
         b = bench_r.astype(float).fillna(0.0)
+        wild = b.rolling(20).std().shift(1)                                              # how rough the benchmark was over the 20 bars before: known on the day
+        cut = wild.quantile([1 / 3, 2 / 3]).values
+        if cut[0] == cut[0] and cut[1] > cut[0]:
+            out["regimes"] = [part(r.values[(m & wild.notna()).values]) for m in (wild <= cut[0], (wild > cut[0]) & (wild <= cut[1]), wild > cut[1])]       # calm, normal, rough
         a, beta, r2 = quant.ols(b.values, r.values)
         out.update(beta=num(beta), alpha=pct(a * year), r2=pct(r2), ir=num(quant.information_ratio(r.values, b.values, year)),          # 5.2, 5.3, 5.4, 10.5
                    bench_cagr=pct(quant.cagr(b.values, year)), bench_sharpe=num(quant.sharpe(b.values, year)), bench_maxdd=pct(quant.max_drawdown(b.values)))
@@ -367,6 +452,8 @@ def report(r, bench_r, year, turn, trials=1):
 def scorecard(st, demo):
     """The gates a backtest has to clear before the strategy counts as solid. Every one must pass; each names the note that explains it."""
     ok = lambda v, test: v is not None and test(v)
+    up = lambda xs: bool(xs) and all(x is not None and x > 0 for x in xs)
+    show = lambda xs: ", ".join("–" if x is None else f"{x:g}" for x in xs or [])
     gates = [
         ("Real prices", not demo, "made-up demo prices" if demo else "real cached prices", "16.1 No look-ahead - trade on the next bar"),
         ("Makes money after costs", ok(st["cagr"], lambda v: v > 0), f"{st['cagr']}% a year after {st['cost_drag']}% a year of trading costs", "17.2 Annual cost drag from turnover"),
@@ -376,6 +463,8 @@ def scorecard(st, demo):
         ("95% or more chance the true Sharpe is above zero", ok(st["psr"], lambda v: v >= 95), f"{st['psr']}%", "16.4 Probabilistic Sharpe ratio"),
         ("Not a product of many tries: under a 50% chance of a fake winner", st["fake"] < 50, f"run {st['trials']} of this rule: {st['fake']}%", "16.2 Multiple testing"),
         ("More than benchmark exposure: positive alpha", ok(st.get("alpha"), lambda v: v > 0), f"alpha {st.get('alpha')}% a year, beta {st.get('beta')}", "5.3 CAPM and Jensen's alpha"),
+        ("Holds over time: made money in the early, middle and late third", up(st.get("thirds")), f"Sharpe by third: {show(st.get('thirds'))}", "16.3 Standard error of the Sharpe ratio"),
+        ("Holds in calm and rough markets alike", up(st.get("regimes")), f"Sharpe when the benchmark was calm, normal, rough: {show(st.get('regimes'))}" if st.get("regimes") else "no benchmark to tell calm from rough", "2.2 Annualised volatility"),
         ("Survivable: worst fall no deeper than 3 years of its return", ok(st["calmar"], lambda v: v >= 1 / 3), f"Calmar {st['calmar']} (worst fall {st['maxdd']}%)", "10.4 Calmar ratio"),
     ]
     return [{"name": n, "pass": bool(p), "detail": d, "note": note} for n, p, d, note in gates]
@@ -407,7 +496,8 @@ def _trials(kind):
 
 def _warmup(kind, p):
     return int({"zscore": p.get("window", 0), "pairs": p.get("form", 0) + p.get("window", 0), "ma_cross": p.get("slow", 0), "tsmom": p.get("lookback", 0),
-                "xsmom": p.get("lookback", 0) + p.get("skip", 0), "near_high": p.get("lookback", 0) + 22, "sma_trend": p.get("slow", 0), "basket": 0}[kind]) + 1
+                "xsmom": p.get("lookback", 0) + p.get("skip", 0), "near_high": p.get("lookback", 0) + 22, "sma_trend": p.get("slow", 0), "basket": 0, "outside": p.get("lookback", 0) + 1,
+                "combo": max(_warmup(k, dict(KINDS[k]["params"])) for k in COMBINE if p.get("w_" + k, 0) > 0) if kind == "combo" and any(p.get("w_" + k, 0) > 0 for k in COMBINE) else 0}[kind]) + 1
 
 
 def _run(kind, mids, params):
@@ -419,7 +509,7 @@ def _run(kind, mids, params):
         close = pn["close"]
         if len(close) < p["form"] + p["window"] + 40:
             raise ValueError("Not enough history to pick pairs and then test them. Lower 'Bars used to pick pairs'.")
-        pairs = select_pairs(np.log(close.iloc[: p["form"]]), pn["meta"], p["max_pairs"])
+        pairs = select_pairs(np.log(close.iloc[: p["form"]].loc[:, pn["ok"].iloc[p["form"] - 1]]), pn["meta"], p["max_pairs"])       # from the universe as it stood then
         if not pairs:
             raise ValueError("No pair passed the stationarity and half-life tests in the first window. Try more symbols per market, or other markets.")
     w, _ = run_weights(kind, pn, p, pairs)
@@ -437,9 +527,34 @@ def backtest(kind, mids, params, count=True):
     st["cost_drag"] = round(st["turnover"] * p["cost_bps"] / 100, 2)                      # % a year: turnover x one-way cost [17.2]
     checks = scorecard(st, pn["demo"])
     return {"kind": kind, "name": KINDS[kind]["name"], "params": p, "stats": st, "curve": _curve(r, bench_r), "pairs": pairs, "demo": pn["demo"],
-            "checks": checks, "qualifies": all(c["pass"] for c in checks),
+            "checks": checks, "qualifies": all(c["pass"] for c in checks), "pit": bool(pn.get("pit")) and kind not in ("basket", "sma_trend"), "pool": close.shape[1],
             "from": r.index[0].strftime("%Y-%m-%d"), "to": r.index[-1].strftime("%Y-%m-%d"), "symbols": close.shape[1],
             "bench": markets.MARKETS[next(m for m in mids if m in markets.MARKETS)]["bench"][0][1]}
+
+
+def compare(mids, params):
+    """Backtest tab, 'Compare the rules': every combinable rule on its usual settings over the same bars, how their daily results
+    move together [4.2], and what an equal-risk mix of them would have done. Rules that move apart are worth combining."""
+    base = {k: v for k, v in (params if isinstance(params, dict) else {}).items() if k in COMMON}
+    runs = {}
+    for k in COMBINE:
+        try:
+            p, pn, _, _, r, _, _ = _run(k, mids, base)
+            runs[k] = r
+        except ValueError:
+            pass
+    if len(runs) < 2:
+        raise ValueError("Fewer than two rules could run on these markets: load more history first.")
+    R = pd.DataFrame(runs).dropna()
+    if len(R) < 60:
+        raise ValueError("Not enough shared history to compare the rules.")
+    year = pn["year"]
+    num = lambda x: None if x is None or x != x else round(float(x), 2)
+    mix = (R / R.std()).mean(axis=1)                                                     # every rule at the same risk
+    sr = {k: quant.sharpe(R[k].values, year) for k in R}
+    return {"kinds": list(R), "names": [KINDS[k]["name"] for k in R], "sharpe": [num(sr[k]) for k in R], "corr": [[num(x) for x in row] for row in R.corr().values],
+            "mix_sharpe": num(quant.sharpe(mix.values, year)), "best_sharpe": num(max(v for v in sr.values() if v is not None)),
+            "from": R.index[0].strftime("%Y-%m-%d"), "to": R.index[-1].strftime("%Y-%m-%d"), "demo": pn["demo"]}
 
 
 _REPLAY = threading.Lock()
@@ -503,12 +618,13 @@ def screen(kind, mids, params):
     """Screens tab: what the bot would hold today, and what it is close to trading."""
     p = clean(kind, params)
     pn = panel(mids, p["n"], p.get("basket"))
-    pairs = select_pairs(np.log(pn["close"].iloc[-p["form"]:]), pn["meta"], p["max_pairs"]) if kind == "pairs" else None
+    today = pn["ok"].iloc[-1]
+    pairs = select_pairs(np.log(pn["close"].iloc[-p["form"]:].loc[:, today]), pn["meta"], p["max_pairs"]) if kind == "pairs" else None
     w, rows = run_weights(kind, pn, p, pairs)
-    rows = _rows(pn, w, rows)
+    rows = _rows(pn, w, [x for x in rows if today.get(x["sym"], True)])              # only today's universe
     rows.sort(key=lambda x: (x["signal"] in ("Flat", "No data"), -abs(x["weight"]), -abs(x["ind"] or 0)))
     return {"kind": kind, "name": KINDS[kind]["name"], "rows": rows, "asof": pn["close"].index[-1].strftime("%Y-%m-%d"), "demo": pn["demo"],
-            "symbols": pn["close"].shape[1], "gross": round(float(w.iloc[-1].abs().sum()) * 100, 1), "net": round(float(w.iloc[-1].sum()) * 100, 1)}
+            "symbols": int(pn["ok"].iloc[-1].sum()) if kind != "pairs" else pn["close"].shape[1], "gross": round(float(w.iloc[-1].abs().sum()) * 100, 1), "net": round(float(w.iloc[-1].sum()) * 100, 1)}
 
 
 # ---------------------------------------------------------------- a longer history for backtests (optional)
@@ -526,7 +642,7 @@ def download_history(mids, n, years, limiter, log=print):
     jobs = []
     for mid in mids:
         prices, demo = load_market(mid) if mid in markets.MARKETS and mid != "bot" else (None, False)
-        u = universe(mid, n) if prices and not demo else None
+        u = universe(mid, min(3 * int(n), 360)) if prices and not demo else None          # wider than the universe: who was among the most traded years ago is not known yet
         if u is not None:
             jobs.append((mid, list(u[0].columns) + [markets.MARKETS[mid]["bench"][0][0]]))
     if not jobs:
@@ -584,6 +700,7 @@ def info():
             mk.append({"id": mid, "name": m["name"], "have": bool(prices), "demo": demo, "symbols": len(prices or {})})
     return {"handoff": hand, "nautilus": nautilus.status(),
             "markets": mk, "labels": PARAM_LABELS, "common": COMMON, "history": dict(HIST, have=sorted(m["id"] for m in mk if _long(m["id"]))),
+            "series": [{"name": x["name"], "title": x["title"], "points": x["points"]} for x in __import__("scanner.series", fromlist=["names"]).names()],
             "kinds": [{"id": k, "name": v["name"], "desc": v["desc"], "params": v["params"], "notes": v["notes"]} for k, v in KINDS.items()]}
 
 
@@ -599,9 +716,9 @@ if __name__ == "__main__":             # python -m scanner.bots : offline self-c
     base = {"close": close, "meta": {c: "us" for c in close}, "names": {}, "demo": [], "year": 252.0, "bench": close["A"], "bench_market": "us"}
     for kind in KINDS:
         pn = dict(base)
-        p = clean(kind, {"window": "40", "bogus": 1, "z_in": -5, "basket": ["up", "A", "A", "no good", "NOISE"]})
+        p = clean(kind, {"window": "40", "bogus": 1, "z_in": -5, "basket": ["up", "A", "A", "no good", "NOISE"], "series": "moon"})
         assert "basket" not in p or p["basket"] == ["UP", "A", "NOISE"]
-        assert "bogus" not in p and p.get("z_in", 2.0) == 2.0
+        assert "bogus" not in p and p.get("z_in", 2.0) == KINDS[kind]["params"].get("z_in", 2.0)
         pairs = select_pairs(np.log(close.iloc[:300]), pn["meta"]) if kind == "pairs" else None
         w, rows = run_weights(kind, pn, p, pairs)
         cl = pn["close"]
@@ -613,7 +730,7 @@ if __name__ == "__main__":             # python -m scanner.bots : offline self-c
         st = report(r.iloc[300:], close["A"].pct_change().fillna(0).iloc[300:], 252.0, turn.iloc[300:], trials=20)
         st["cost_drag"] = 0.1
         sc = scorecard(st, ["us"])
-        assert len(sc) == 9 and not sc[0]["pass"] and not sc[6]["pass"] and scorecard(dict(st, trials=1, fake=5), [])[0]["pass"]          # demo data and 20 tries both fail
+        assert len(sc) == 11 and len(st["thirds"]) == 3 and len(st["regimes"]) == 3 and not sc[0]["pass"] and not sc[6]["pass"] and scorecard(dict(st, trials=1, fake=5), [])[0]["pass"]          # demo data and 20 tries both fail
         assert st["fake"] == 64 and st["maxdd"] >= 0 and "beta" in st and len(_rows(pn, w, rows)) == len(rows), kind
     pn = dict(base)
     wn, _ = weights_near_high(close, clean("near_high", {"top": 2}), 252.0)
@@ -624,6 +741,28 @@ if __name__ == "__main__":             # python -m scanner.bots : offline self-c
     assert wt["UP"].iloc[-1] > 0 > wt["DOWN"].iloc[-1]
     wx, _ = weights_xsmom(close, clean("xsmom", {}), 252.0)
     assert abs(wx.iloc[-1].sum()) < 1e-9 and wx["UP"].iloc[-1] > 0 > wx["DOWN"].iloc[-1]                                # money-neutral: longs equal shorts
+    ok = pd.DataFrame(True, index=idx, columns=close.columns)
+    ok.loc[idx[:400], "UP"] = False                                                      # point-in-time universe: UP joins at bar 400
+    for bad in ({}, {"series": "../etc"}, {"series": "Moon"}):
+        try:
+            clean("outside", bad)
+            raise AssertionError("a rule on an outside series needs a clean series name")
+        except ValueError:
+            pass
+    wo, wa = (weights_outside(close, clean("outside", {"series": "moon", "against": a}), 252.0)[0] for a in (0, 1))
+    assert np.allclose(wo.values, -wa.values) and (wo.iloc[-60:].abs().sum(axis=1) > 0).mean() > 0.4 and len(set(np.sign(wo["UP"].iloc[-60:]))) == 3        # long, short and flat with the moon
+    for kind in COMBINE + ("combo", "outside"):
+        wk, _ = KINDS[kind]["fn"](close, clean(kind, {"window": 40, "series": "moon"}), 252.0, ok)
+        assert (wk["UP"].iloc[:400] == 0).all() and wk["UP"].iloc[400:].abs().sum() > 0, kind         # never held before it was in, held after
+        wk2, _ = KINDS[kind]["fn"](close.iloc[:500], clean(kind, {"window": 40, "series": "moon"}), 252.0, ok.iloc[:500])
+        assert np.allclose(wk.iloc[:500].values, wk2.values), kind
+    wc, _ = weights_combo(close, clean("combo", {"w_tsmom": 1, "w_zscore": 0, "w_xsmom": 0}), 252.0)
+    assert np.allclose(wc.values, wt.values)                                             # one rule with all the share is that rule
+    try:
+        weights_combo(close, clean("combo", {"w_tsmom": 0, "w_zscore": 0, "w_xsmom": 0}), 252.0)
+        raise AssertionError("a combination of nothing must be refused")
+    except ValueError:
+        pass
     flat = pd.DataFrame({"X": [100.0] * 5}, index=idx[:5])
     rr, _ = simulate(flat, pd.DataFrame({"X": [0, 1, 1, 0, 0.0]}, index=idx[:5]), 10)
     assert np.allclose(rr.values, [0, 0, -0.001, 0, -0.001])                                                            # cost lands the bar after each change of weight

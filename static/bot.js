@@ -16,7 +16,7 @@ const CREDIT = `<p class="hint" style="max-width:none">The rules and statistics 
 function kind() { return INFO.kinds.find(k => k.id === CFG.kind) || INFO.kinds.find(k => k.id === "zscore") || INFO.kinds[0]; }
 function body() {                                     // what every request sends
   const k = kind();
-  return {kind: k.id, markets: CFG.markets, params: Object.assign({}, CFG.common, (CFG.params || {})[k.id], k.id === "basket" ? {basket: CFG.basket || []} : {})};
+  return {kind: k.id, markets: CFG.markets, params: Object.assign({}, CFG.common, (CFG.params || {})[k.id], k.id === "basket" ? {basket: CFG.basket || []} : {}, k.id === "outside" ? {series: CFG.series || (INFO.series[0] || {}).name} : {})};
 }
 function drawCfg() {
   const k = kind(), vals = Object.assign({}, INFO.common, k.params, CFG.common, (CFG.params || {})[k.id]);
@@ -26,15 +26,15 @@ function drawCfg() {
   const inp = (key, common) => `<label>${esc(INFO.labels[key] || key)}<input type="number" step="any" min="0" data-p="${key}" data-c="${common ? 1 : ""}" value="${esc(vals[key])}" style="width:110px"></label>`;
   $("#botCfg").innerHTML = `<h3>Bot <span class="muted">· ${esc(k.desc)}</span></h3>
     <div class="form"><label>Rule<select id="botKind">${INFO.kinds.map(x => `<option value="${x.id}"${x.id === k.id ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>
-      ${k.id === "basket" ? `<label>Symbols (as the market writes them)<input type="text" id="botBasket" value="${esc((CFG.basket || []).join(", "))}" placeholder="SHEL.L, BP.L, HSBA.L" style="width:420px;text-transform:uppercase"></label>` : ""}${Object.keys(k.params).map(key => inp(key)).join("")}${Object.keys(INFO.common).map(key => inp(key, true)).join("")}</div>
+      ${k.id === "basket" ? `<label>Symbols (as the market writes them)<input type="text" id="botBasket" value="${esc((CFG.basket || []).join(", "))}" placeholder="SHEL.L, BP.L, HSBA.L" style="width:420px;text-transform:uppercase"></label>` : ""}${k.id === "outside" ? `<label>Series (from the Flows tab)<select id="botSeries">${INFO.series.map(x => `<option value="${esc(x.name)}"${x.name === CFG.series ? " selected" : ""}>${esc(x.title)} (${x.points.toLocaleString()} days)</option>`).join("")}</select></label>` : ""}${Object.keys(k.params).map(key => inp(key)).join("")}${Object.keys(INFO.common).map(key => inp(key, true)).join("")}</div>
     <div style="margin:10px 0 4px"><b>Markets</b>
       <label class="chk" style="margin-left:10px"><input type="checkbox" id="botAll"${all ? " checked" : ""}> All markets</label>
       ${INFO.markets.map(m => `<label class="chk" style="margin-left:10px" title="${m.have ? m.symbols.toLocaleString() + " symbols cached" : "No prices yet: open this market in the Markets menu once"}"><input type="checkbox" data-m="${m.id}"${CFG.markets.includes(m.id) && m.have ? " checked" : ""}${m.have ? "" : " disabled"}> ${esc(m.name)}${m.have ? (m.demo ? ' <span class="muted">(demo data)</span>' : "") : ' <span class="muted">(not loaded)</span>'}</label>`).join("")}</div>
     ${TAB === "bbacktest" ? doomCfg(k) : ""}
     <div class="form" style="margin-top:8px">
       <button class="btn primary" id="botRun">${{bscreens: "Run screen", bbacktest: "Run pipeline"}[TAB]}</button> <span class="muted" id="botMsg"></span></div>
-    ${TAB === "bbacktest" ? `<p class="hint" style="max-width:none;margin-top:8px"><button class="btn sm" id="botHist"${INFO.history.running ? " disabled" : ""}>Download 10 years of history</button> <span id="botHistMsg">${histText()}</span></p>` : ""}
-    <p class="hint" style="max-width:none">Notes behind this rule: ${k.notes.map(esc).join(" · ")}. Bots use each ticked market's most-traded symbols from its cached prices; to refresh them, open that market and press Update prices.</p>`;
+    ${TAB === "bbacktest" ? `<p class="hint" style="max-width:none;margin-top:8px"><button class="btn sm" id="botHist"${INFO.history.running ? " disabled" : ""}>Download 10 years of history</button> <span id="botHistMsg">${histText()}</span> <button class="btn sm" id="botCmp" style="margin-left:10px">Compare the rules</button></p><div id="botCmpOut"></div>` : ""}
+    <p class="hint" style="max-width:none">Notes behind this rule: ${k.notes.map(esc).join(" · ")}. Bots use each ticked market's most-traded symbols as they stood at each date (re-picked every month from its cached prices, so today's winners are not handed to the past); to refresh them, open that market and press Update prices.</p>`;
   $("#botKind").onchange = e => { CFG.kind = e.target.value; save(); drawCfg(); };
   $("#botAll").onchange = e => { CFG.markets = e.target.checked ? have.map(m => m.id) : []; save(); drawCfg(); };
   $$("#botCfg [data-m]").forEach(c => c.onchange = () => { CFG.markets = $$("#botCfg [data-m]:checked").map(x => x.dataset.m); save(); drawCfg(); });
@@ -42,7 +42,17 @@ function drawCfg() {
     if (i.dataset.c) (CFG.common ||= {})[i.dataset.p] = i.value; else ((CFG.params ||= {})[k.id] ||= {})[i.dataset.p] = i.value; save(); });
   $("#botRun").onclick = run;
   if (TAB === "bbacktest") doomBind(k);
+  if ($("#botSeries")) $("#botSeries").onchange = e => { CFG.series = e.target.value; save(); };
   if ($("#botBasket")) $("#botBasket").onchange = e => { CFG.basket = e.target.value.toUpperCase().split(/[\s,;]+/).filter(Boolean); save(); };
+  if ($("#botCmp")) $("#botCmp").onclick = async () => {
+    $("#botCmpOut").innerHTML = '<p class="muted">Running every rule on the same bars…</p>';
+    const r = await api("/api/bot/compare", body()).catch(e => ({error: String(e)}));
+    if (r.error) return void ($("#botCmpOut").innerHTML = `<p class="neg">${esc(r.error)}</p>`);
+    const tone = v => v == null ? "" : `background:rgba(${v > 0 ? "220,80,80" : "80,160,220"},${Math.min(0.6, Math.abs(v) * 0.6)})`;
+    $("#botCmpOut").innerHTML = `<table class="grid" style="margin:6px 0;width:auto"><tr><th>Rule <span class="muted">(usual settings, ${esc(r.from)} to ${esc(r.to)})</span></th><th>Sharpe</th>${r.names.map((n, i) => `<th title="${esc(n)}">${i + 1}</th>`).join("")}</tr>
+      ${r.names.map((n, i) => `<tr><td>${i + 1}. ${esc(n)}</td><td>${r.sharpe[i] == null ? "–" : num(r.sharpe[i], 2)}</td>${r.corr[i].map(v => `<td style="${tone(v)}">${v == null ? "–" : num(v, 2)}</td>`).join("")}</tr>`).join("")}</table>
+      <p class="hint" style="max-width:none">The numbers on the right say how alike two rules' daily results are: 1 is identical, 0 unrelated, below 0 they offset each other. All of them at equal risk: Sharpe <b>${r.mix_sharpe == null ? "–" : num(r.mix_sharpe, 2)}</b> against ${r.best_sharpe == null ? "–" : num(r.best_sharpe, 2)} for the best single rule. To test or trade a mix, pick the rule "Several rules combined" and give shares to the ones that move apart. This looks back over the whole history, so treat it as a description, not a promise.</p>`;
+  };
   if ($("#botHist")) $("#botHist").onclick = async () => {
     const r = await api("/api/bot/history", Object.assign(body(), {years: 10})).catch(e => ({error: String(e)}));
     INFO.history = r; drawCfg(); if (r.running) pollHist();
@@ -158,8 +168,9 @@ function drawBacktest(r) {
   if (s.psr != null) verdict.push(`Chance the true Sharpe is above zero: ${num(s.psr, 0)}% (ask for 95% before trusting it).`);
   verdict.push(`This is backtest number ${s.trials} of this rule on this computer. With ${s.trials} ${s.trials === 1 ? "try" : "tries"}, the chance that at least one worthless variant looks significant is ${s.fake}%.`);
   if (s.cost_drag != null) verdict.push(`It trades ${num(s.turnover, 1)}× its capital a year, which costs about ${num(s.cost_drag, 2)}% a year at ${num(r.params.cost_bps, 1)} bps a trade (already taken off the results).`);
+  if (r.pit) verdict.push("The universe is re-picked every month from what was most traded then, so the rule never sees today's winners early. One gap remains: a company that vanished before your price cache began is not in it at all.");
   if (s.kelly != null) verdict.push(s.kelly > 0 ? `Kelly ceiling: growth peaks at ${num(s.kelly, 1)}× leverage; half of that or less is the usual practice, and the estimate is shaky.` : "Kelly says do not bet on this: its average return is not positive.");
-  $("#bbOut").innerHTML = `<div class="card"><h3>${esc(r.name)} <span class="muted">· ${esc(r.from)} to ${esc(r.to)} · ${r.symbols} symbols · after costs</span></h3>${demoNote(r.demo)}
+  $("#bbOut").innerHTML = `<div class="card"><h3>${esc(r.name)} <span class="muted">· ${esc(r.from)} to ${esc(r.to)} · ${r.pit ? `the ${r.params.n} most traded per market as of each month (${r.pool} symbols passed through)` : `${r.symbols} symbols`} · after costs</span></h3>${demoNote(r.demo)}
     <h4 style="margin:4px 0 6px">${r.qualifies ? '<span class="tag g">Health check: all clear</span>' : `<span class="tag r">Health check: ${r.checks.filter(c => !c.pass).length} of ${r.checks.length} flags</span> <span class="muted">stage 1 decides whether it is real; these describe what it is like</span>`}</h4>
     <ul class="checks" style="margin:0 0 12px">${r.checks.map(c => `<li title="Note: ${esc(c.note)}"><span class="${c.pass ? "ok" : "no"}">${c.pass ? "✓" : "✗"}</span>${esc(c.name)} <span class="muted">· ${esc(c.detail)}</span></li>`).join("")}</ul>
     <div class="mstats">${stat("Return a year", p1(s.cagr), s.bench_cagr == null ? "" : `${esc(r.bench)}: ${num(s.bench_cagr, 1)}%`)}${stat("Sharpe", n2(s.sharpe), s.bench_sharpe == null ? "" : `benchmark ${n2(s.bench_sharpe)}`)}${stat("Worst fall", s.maxdd == null ? "–" : pct(-s.maxdd, 1), s.bench_maxdd == null ? "" : `benchmark −${num(s.bench_maxdd, 1)}%`)}${stat("t-statistic", n2(s.t), "2 = weak, 3 = solid")}</div>
@@ -170,7 +181,7 @@ function drawBacktest(r) {
       ["Bad day, 1 in 20 (VaR 95%)", s.var95 == null ? "–" : "−" + num(s.var95, 2) + "%"], ["Average of the worst 5% of days", s.es95 == null ? "–" : "−" + num(s.es95, 2) + "%"]].map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join("")}</div></div>
     ${r.pairs ? `<div class="card"><h3>Pairs traded <span class="muted">· picked on the first ${r.params.form} bars only, traded on the bars after</span></h3><div class="tablewrap"><table class="grid"><thead><tr><th class="l">Pair</th><th>Correlation</th><th>Hedge ratio</th><th>Stationarity</th><th>Half-life (bars)</th></tr></thead><tbody>
       ${r.pairs.map(q => `<tr><td class="l"><span class="tk">${esc(q.y)} vs ${esc(q.x)}</span></td><td>${num(q.corr, 2)}</td><td>${num(q.beta, 2)}</td><td>${num(q.df, 2)}</td><td>${num(q.half_life, 1)}</td></tr>`).join("")}</tbody></table></div></div>` : ""}
-    <p class="hint" style="max-width:none">Yesterday's weights earn today's return, so the test never sees the future. It still flatters: today's symbol list (no delisted names), closing prices with no spread or market impact, and a history of about two years unless that market has a longer cache.</p>${CREDIT}`;
+    <p class="hint" style="max-width:none">Yesterday's weights earn today's return, so the test never sees the future. It still flatters: companies that vanished before your price cache began are missing, closing prices with no spread or market impact, and a history of about two years unless that market has a longer cache.</p>${CREDIT}`;
   const series = [{name: r.name, pts: r.curve.eq.map((y, i) => [i, y])}];
   if (r.curve.bench) series.push({name: r.bench, pts: r.curve.bench.map((y, i) => [i, y]), color: "var(--muted)"});
   plot($("#bbCurve"), {h: 300, x: {cat: r.curve.d}, y: {fmt: v => num(v, 2) + "×"}, series});
@@ -275,7 +286,7 @@ function drawDoom(r, out = $("#bxOut")) {
     <p class="hint" style="max-width:none">Walking forward did at least as well on ${w.perm_pf.filter(x => x >= w.pf).length} of ${r.perms} shuffled histories, so p = ${pv(w.p)}.</p>
     <ul class="checks" style="margin:10px 0"><li><span class="unk">◆</span>This is DoomBT run number ${r.runs} of this rule on this computer. The walk-forward bars are only unseen once: if you change the rule because of what you saw here and run again, steps 3 and 4 become a second round of fitting, and the best of several runs is flattered.</li>
       <li><span class="unk">◆</span>A shuffle keeps each symbol's overall rise or fall, so a rule that is simply long a rising market also makes money on the shuffles. Passing means the rule's timing added something on top of that.</li></ul>
-    <p class="hint" style="max-width:none">What this still flatters: today's symbol list with a full history only (no delisted names), closing prices with no spread, and the trade from one set of settings to the next at each re-pick is not charged. The pass marks are 1% in-sample and 5% walk-forward. Method after the Monte Carlo permutation tests published by <a href="https://github.com/neurotrader888/mcpt" target="_blank" rel="noopener">neurotrader888</a> (MIT licence); none of that code is used here.</p></div>`;
+    <p class="hint" style="max-width:none">What this still flatters: only symbols with a full history are used (those that vanished before your price cache began are missing), closing prices with no spread, and the trade from one set of settings to the next at each re-pick is not charged. The pass marks are 1% in-sample and 5% walk-forward. Method after the Monte Carlo permutation tests published by <a href="https://github.com/neurotrader888/mcpt" target="_blank" rel="noopener">neurotrader888</a> (MIT licence); none of that code is used here.</p></div>`;
   fan(out.querySelector("#bx1"), {d: i.d, grey: i.others, lines: [{pts: i.curve, color: red}]});
   fan(out.querySelector("#bx2"), {d: i.d, grey: i.perm_curves, lines: [{pts: i.curve, color: red}]}); hist(out.querySelector("#bx2h"), i.perm_pf, i.pf);
   fan(out.querySelector("#bx3"), {d: w.d, grey: [], lines: [{pts: w.fixed.curve, color: getComputedStyle(document.documentElement).getPropertyValue("--ink").trim(), w: 1.5}, {pts: w.curve, color: red}], h: 260});
@@ -290,6 +301,7 @@ async function show(tab) {
     window.showTab("bbacktest"); return run();
   }
   if (tab === "blive") return window.LIVE.show();          // its own page (static/live.js)
+  if (tab === "bflows") return window.FLOWS.show();        // its own page (static/flows.js)
   if (tab === "bbacktest") $("#baOut").after($("#botCfg")); else $("#tab-" + tab).prepend($("#botCfg"));          // one settings card, moved to whichever tab is open
   drawCfg();
   if (tab === "bbacktest") { LABSEEN = ""; drawAgent(); pollDoom(); }

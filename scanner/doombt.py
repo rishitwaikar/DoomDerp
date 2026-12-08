@@ -24,7 +24,7 @@ import pandas as pd
 from . import bots, quant
 
 RANGES = {"zscore": [("window", 20, 120), ("z_in", 1.0, 3.0)], "ma_cross": [("fast", 5, 50), ("slow", 60, 200)], "tsmom": [("lookback", 20, 250)],       # what to sweep by default
-          "near_high": [("lookback", 120, 252), ("top", 3, 15)], "sma_trend": [("slow", 50, 250)], "xsmom": [("lookback", 40, 250), ("hold", 5, 60)]}
+          "near_high": [("lookback", 120, 252), ("top", 3, 15)], "sma_trend": [("slow", 50, 250)], "xsmom": [("lookback", 40, 250), ("hold", 5, 60)], "outside": [("lookback", 10, 120)]}
 MAX_COMBOS, MAX_PERMS, MAX_RUNS, DRAW, POINTS = 100, 1000, 40000, 120, 140          # DRAW: shuffled curves sent to the page; POINTS: points per curve
 P_IN, P_WF = 0.01, 0.05                             # pass marks: 1% in-sample (the source's own habit), 5% walk-forward (fewer bars, so a looser bar: our choice)
 JOB = {"running": False, "done": 0, "total": 0, "step": "", "error": None, "result": None, "stop": False, "started": 0.0}
@@ -63,7 +63,7 @@ def permute(close, start, rng):
 def grid(kind, params, sweep):
     """([names of the swept settings], [one cleaned parameter dict per combination])."""
     if kind not in RANGES:
-        raise ValueError("DoomBT needs a rule with settings to optimise: pairs trading and the basket have none it can sweep.")
+        raise ValueError("DoomBT needs a rule with settings to optimise: pairs trading, the basket and the combination have none it can sweep.")
     base, axes = bots.clean(kind, params), {}
     for s in (sweep if isinstance(sweep, list) else [])[:2]:
         if isinstance(s, dict) and s.get("p") in bots.KINDS[kind]["params"] and s["p"] != "target_vol":
@@ -99,12 +99,12 @@ def prices(kind, mids, p):
     return close, pn
 
 
-def returns(close, kind, combos, year, tick=lambda: None):
+def returns(close, kind, combos, year, tick=lambda: None, ok=None):
     """Net return per bar of every combination on these closes: an array of combinations x bars."""
     fn, out = bots.KINDS[kind]["fn"], []
     for p in combos:
         tick()
-        out.append(bots.simulate(close, fn(close, p, year)[0], p["cost_bps"])[0].values)
+        out.append(bots.simulate(close, fn(close, p, year, ok)[0], p["cost_bps"])[0].values)
     return np.array(out)
 
 
@@ -148,7 +148,7 @@ def plan(kind, mids, params, sweep, train_pct=80, step=21, perms=200, hold=0.0):
     warm, train = max(bots._warmup(kind, p) for p in combos), int(len(close) * _num(train_pct, 80, 30, 90) / 100)
     if train - warm < 100 or len(close) - train < max(40, step):
         raise ValueError(f"Not enough history: {len(close)} bars, of which the longest lookback uses {warm} before the first trade. Download 10 years of history on the Backtest tab, or sweep shorter lookbacks.")
-    return {"kind": kind, "names": names, "combos": combos, "close": close, "year": pn["year"], "demo": pn["demo"], "warm": warm, "train": train, "step": step, "perms": perms}
+    return {"kind": kind, "names": names, "combos": combos, "close": close, "ok": pn["ok"].reindex(index=close.index, columns=close.columns), "year": pn["year"], "demo": pn["demo"], "warm": warm, "train": train, "step": step, "perms": perms}
 
 
 def run(pl, tick=lambda: None, stage=lambda s: None, seed=None):
@@ -158,14 +158,14 @@ def run(pl, tick=lambda: None, stage=lambda s: None, seed=None):
     pval = lambda real, got: round((1 + sum(x >= real for x in got)) / (len(got) + 1), 4)
 
     stage("1 of 4: sweeping the settings on the in-sample history")
-    R = returns(close, kind, combos, year, tick)                 # on the whole real history: causal, so its first `train` bars are the in-sample run
+    R = returns(close, kind, combos, year, tick, pl.get("ok"))                 # on the whole real history: causal, so its first `train` bars are the in-sample run
     ins = pf(R[:, warm:train])
     b = int(np.argmax(ins))
 
     stage("2 of 4: sweeping shuffled in-sample histories")
     in_pf, in_curves = [], []
     for i in range(perms):
-        Rp = returns(permute(close.iloc[:train], 0, rng), kind, combos, year, tick)[:, warm:]
+        Rp = returns(permute(close.iloc[:train], 0, rng), kind, combos, year, tick, pl.get("ok"))[:, warm:]
         f = pf(Rp)
         in_pf.append(float(f.max()))
         if i < DRAW:
@@ -177,7 +177,7 @@ def run(pl, tick=lambda: None, stage=lambda s: None, seed=None):
     stage("4 of 4: walking forward on shuffled out-of-sample histories")
     wf_pf, wf_curves = [], []
     for i in range(perms):
-        w, _ = walk(returns(permute(close, train - 1, rng), kind, combos, year, tick), warm, train, step)
+        w, _ = walk(returns(permute(close, train - 1, rng), kind, combos, year, tick, pl.get("ok")), warm, train, step)
         wf_pf.append(float(pf(w)))
         if i < DRAW:
             wf_curves.append(_curve(w))

@@ -24,6 +24,13 @@ MIT License. The method only; none of that code is included here.
 The Live trader's live node (scanner/livenode.py) calls NautilusTrader (LGPL-3.0, Nautech Systems) and its Hyperliquid adapter; none of that code is included.
 Hyperliquid is a third-party exchange with its own terms. Trading through this software is at your own risk and without warranty.
 
+God's Eye View (https://github.com/bilawalsidhu/gods-eye-view), MIT License, (c) 2026 Bilawal Sidhu.
+The Flows tab frames its embed mode when you have cloned it next to this app; none of its code is included here.
+The outside series on that tab are read from IMF PortWatch, the OpenSky Network (research and non-commercial use),
+the USGS, the US Treasury (TIC), the IMF (IRFCL), the CFTC and the GDELT Project on your own computer, each under its own terms; this repository ships none of their data.
+The Quant Guild Library by Roman Paolucci (https://github.com/romanmichaelpaolucci/Quant-Guild-Library) prompted the stability
+checks, the point-in-time universe and the combined rule. Ideas only; none of its text or code is included.
+
 Television (https://github.com/telepath-computer/television), MIT License, (c) Telepath (Unternet PBC).
 DoomTerminal's Television tab shows Television's own interface and calls its tv command; none of its code is included here.
 run.py installs it from npm into node_modules/ on your computer when Node.js is present.

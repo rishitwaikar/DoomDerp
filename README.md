@@ -115,8 +115,20 @@ on the daily prices of the markets you tick. **All backtesting lives here**, so 
 the same tests. No order is ever sent on its own: the only place orders leave from is the Live trader tab, one batch at a
 time, after you press Approve.
 
-DoomBot has three tabs besides Notes and Television. **Backtest** is where strategies are judged; **Screens** shows what a
-rule would hold today and why.
+DoomBot has four tabs besides Notes and Television. **Backtest** is where strategies are judged; **Screens** shows what a
+rule would hold today and why; **Live trader** and **Flows** are described below.
+
+**The universe is chosen as of each date.** Every rule trades the most-traded symbols of a market as they stood then:
+the list is re-picked on the first bar of each month from the dollar volume before it, so today's winners are never
+handed to the past. One gap remains and is said on every report: a company that left the market before your price
+cache began is not in the cache at all (that needs a paid point-in-time database).
+
+**Rules can be combined.** "Compare the rules" on the Backtest tab shows how alike the rules' daily results are and
+what a mix at equal risk would have done; the rule "Several rules combined" then tests and trades any mix. The health
+check also asks whether a rule made money in the early, middle and late third of its record, and in calm, normal and
+rough markets alike.
+
+![Compare the rules: how alike their daily results are, and what a mix would have done](docs/compare.png)
 
 **Agents.** The top of the Backtest tab is a live board of hypotheses from AI agents. Give Claude Cowork,
 Claude Code or any agent that can write files access to the folder `data/bot/lab/` (that folder only) and tell it to read
@@ -126,6 +138,21 @@ markets, the settings to sweep) dropped into an inbox; DoomBot tests it and writ
 runs code here or needs a key. The newest 15% of the price history is locked: nothing is reported on it until a recipe
 that passed is sent for its one final test, and only five final tests run per 30 days, so agents that keep trying
 cannot fit the test data.
+
+**Flows and outside series.** The Flows tab keeps one number a day from the world beyond prices, each in a small
+file under `data/bot/lab/series/`: ships and tankers through 28 chokepoints (IMF PortWatch, back to 2019), aircraft in
+the air (OpenSky), strong earthquakes (USGS), who abroad holds US Treasuries (US Treasury), every country's official gold (IMF), what
+speculators hold in futures on gold, oil, currencies and bonds (CFTC), the share of the world's news that matches
+searches of yours (GDELT, with the newest headlines a click away), the moon, and any `name.csv` you or an agent put there. The app logs them once a day; no key is needed. The rule "Follow an
+outside series" turns any of them into a signal, and DoomBT says whether its link to prices is more than chance. Most
+are not: the more series you try, the likelier a lucky one. The same tab can show
+[God's Eye View](https://github.com/bilawalsidhu/gods-eye-view) by Bilawal Sidhu (open source, MIT) as a live 3D globe
+of aircraft, ships and earthquakes, and DoomTerminal draws its own layers on it as arrows and labels: who bought and
+sold Treasuries, which central banks added gold, where speculators moved their futures bets, and which chokepoints
+are running below normal. Clone it into this folder and the tab starts and frames it (steps on the tab; it
+needs Node.js 24.14 or newer and is never bundled here).
+
+![Flows: who bought and sold US Treasuries, and the series furthest from their own recent past](docs/flows.png)
 
 **The pipeline.** Press **Run pipeline** (or click any agent's hypothesis) and three engines look at the strategy in turn:
 
@@ -146,8 +173,10 @@ every action is logged.
 
 - **Paper** mode fills approved batches on pretend money at the latest cached close: a forward record of the strategy.
 - **Hyperliquid test network** and **real money** go through a NautilusTrader live node in a process of its own, for
-  crypto perpetuals. The wallet key is read from an environment variable and never stored, shown or logged by this app;
-  use an API (agent) wallet, which can trade and cannot withdraw. Real money stays locked until an order has filled on
+  crypto perpetuals. Connect a browser wallet (MetaMask, Rabby) and sign one message: the app makes a trade-only agent
+  key on your computer (git-ignored, never shown or logged) and Hyperliquid accepts it for your account. It can place
+  and cancel orders and cannot withdraw; your wallet's own key never leaves the wallet. Or set an agent wallet's key
+  as an environment variable, and nothing is stored at all. Real money stays locked until an order has filled on
   the test network from your computer.
 - A hypothesis from the agents that passes its final test appears here with a **Trade this** button; a rule chosen by
   hand is marked as not proven.
@@ -281,6 +310,8 @@ scanner/
   quant.py             DoomBot's maths: returns, volatility, significance, regression, risk, backtest honesty
   bots.py              DoomBot: eight rule-based bots, and their backtest engine
   lab.py               DoomBot's agents board: recipes from an AI agent, the locked bars and the final tests
+  series.py            Flows: the outside series, their daily log and the four feeds
+  globe.py             Flows: starts and stops God's Eye View from its own folder
   live.py              DoomBot's Live trader: the order sheet, the guard rails, the approval queue, the paper book
   livenode.py          the NautilusTrader live node that sends approved batches to Hyperliquid (optional, a process of its own)
   doombt.py            DoomBT: sweep, permutation tests and walk-forward on top of the bots' engine

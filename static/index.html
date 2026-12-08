@@ -23,10 +23,13 @@ window.addEventListener("error", function (e) {
     b.style.cssText = "position:fixed;left:12px;right:12px;bottom:12px;z-index:9999;padding:10px 14px;background:#c23131;color:#fff;font:13px/1.4 sans-serif;white-space:pre-wrap";
     (document.body || document.documentElement).appendChild(b); }
   if (b.textContent) return;                               // keep the first error: later ones are usually its consequences
+  var src = e.target && (e.target.src || e.target.href);    // a script, or a stylesheet (the theme), that did not arrive
   b.textContent = "Page error: " + (e.message || e.type) + (e.filename ? "\n" + e.filename.replace(location.origin, "") + ":" + e.lineno + ":" + e.colno : "") +
-    (e.target && e.target.src ? "\nCould not load " + e.target.src.replace(location.origin, "") + ". The app is not answering: if it is restarting (switching market or data source takes up to a minute with OpenBB), this page reloads by itself when it is back. Otherwise start it with python3 run.py." : "");
-  if (e.target && e.target.src && !window.__wait) window.__wait = setInterval(function () {       // the app was down when the page loaded: come back when it answers
-    fetch("/api/status").then(function (r) { if (r.ok) location.reload(); }, function () {}); }, 2000);
+    (src ? "\nCould not load " + src.replace(location.origin, "") + ". The app is not answering: if it is restarting (switching market or data source takes up to a minute with OpenBB), this page reloads by itself when it is back. Otherwise start it with python3 run.py." : "");
+  if (src && !window.__wait) window.__wait = setInterval(function () {       // the app was down when the page loaded: come back when it answers
+    fetch("/api/status").then(function (r) { var last = 0; try { last = +sessionStorage.dd_reload || 0; } catch (x) {}
+      if (!r.ok || Date.now() - last < 15000) return;          // not twice in a row: a file that is really missing must not spin the page
+      try { sessionStorage.dd_reload = Date.now(); } catch (x) {} location.reload(); }, function () {}); }, 2000);
 }, true);
 </script>
 </head>
@@ -64,6 +67,7 @@ window.addEventListener("error", function (e) {
   <button role="tab" data-tab="bbacktest" title="AI agents' hypotheses, and the pipeline: DoomBT, the backtest report, NautilusTrader">Backtest</button>
   <button role="tab" data-tab="bscreens">Screens</button>
   <button role="tab" data-tab="blive" title="Orders worked out from a strategy, checked against your guard rails, sent only when you approve them">Live trader</button>
+  <button role="tab" data-tab="bflows" title="Outside series logged once a day (ships through chokepoints, aircraft in the air, news volume...) and the globe">Flows</button>
   <button role="tab" data-tab="calendar">Calendar</button>
   <button role="tab" data-tab="insiders">Insiders</button>
   <button role="tab" data-tab="value" title="A portfolio of stocks measured against plain cheapness and safety checks">Value</button>
@@ -130,6 +134,7 @@ window.addEventListener("error", function (e) {
   <!-- ================= BOT market: Screens, Backtest, DoomBT (static/bot.js, scanner/bots.py) ================= -->
   <section id="tab-bscreens" class="tab"><div class="card" id="botCfg"></div><div id="bsOut"></div></section>
   <section id="tab-blive" class="tab"><div id="blOut"></div></section>
+  <section id="tab-bflows" class="tab"><div id="bfOut"></div></section>
   <section id="tab-bbacktest" class="tab"><div id="baOut"></div><div id="bxOut"></div><div id="bbOut"></div><div id="bnOut"></div></section>
 
   <!-- ================= TELEVISION (static/tv.js, scanner/television.py) ================= -->
@@ -403,6 +408,7 @@ window.addEventListener("error", function (e) {
 <script src="/static/app.js"></script>
 <script src="/static/bot.js"></script>
 <script src="/static/live.js"></script>
+<script src="/static/flows.js"></script>
 <script src="/static/value.js"></script>
 <script src="/static/obb.js"></script>
 <script src="/static/vol.js"></script>

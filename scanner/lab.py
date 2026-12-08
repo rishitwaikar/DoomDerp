@@ -108,9 +108,9 @@ def final(entry, led, seed=None):
     pl = doombt.plan(entry["kind"], entry["markets"], entry["params"], entry["sweep"], perms=entry["perms"])
     close, combos, year, warm = pl["close"], pl["combos"], pl["year"], pl["warm"]
     start, rng = len(close) - int(len(close) * HOLD), np.random.default_rng(seed)
-    wf, _ = doombt.walk(doombt.returns(close, entry["kind"], combos, year), warm, start, pl["step"])
+    wf, _ = doombt.walk(doombt.returns(close, entry["kind"], combos, year, ok=pl.get("ok")), warm, start, pl["step"])
     real = float(doombt.pf(wf))
-    got = [float(doombt.pf(doombt.walk(doombt.returns(doombt.permute(close, start - 1, rng), entry["kind"], combos, year), warm, start, pl["step"])[0])) for _ in range(pl["perms"])]
+    got = [float(doombt.pf(doombt.walk(doombt.returns(doombt.permute(close, start - 1, rng), entry["kind"], combos, year, ok=pl.get("ok")), warm, start, pl["step"])[0])) for _ in range(pl["perms"])]
     p, mark = (1 + sum(x >= real for x in got)) / (len(got) + 1), P_FINAL / (SLOTS - slots_left(led) + 1)
     return {"pf": round(real, 3), "total": round(float(np.prod(1 + wf) - 1) * 100, 1), "bars": len(wf), "from": close.index[start].strftime("%Y-%m-%d"),
             "to": close.index[-1].strftime("%Y-%m-%d"), "p": round(p, 4), "mark": round(mark, 4), "pass": bool(real > 1 and p <= mark), "at": int(time.time())}
@@ -206,7 +206,7 @@ if __name__ == "__main__":             # python -m scanner.lab : offline self-ch
             cols[f"S{k}"] = 100 * np.exp(np.cumsum(m))
         return pd.DataFrame(cols, index=idx)
     data = {"us": made(0.25), "uk": made(0.0)}              # "us" trends, "uk" is noise
-    doombt.prices = lambda kind, mids, p: (data[mids[0]], {"year": 252.0, "demo": []})
+    doombt.prices = lambda kind, mids, p: (data[mids[0]], {"year": 252.0, "demo": [], "ok": data[mids[0]].notna()})
     with tempfile.TemporaryDirectory() as tmp:
         DIR = tmp
         INBOX, OUTBOX, RUNS, DONE, LEDGER = (os.path.join(DIR, x) for x in ("inbox", "outbox", "runs", "done", "ledger.json"))
