@@ -152,6 +152,8 @@ sold Treasuries, which central banks added gold, where speculators moved their f
 are running below normal. Clone it into this folder and the tab starts and frames it (steps on the tab; it
 needs Node.js 24.14 or newer and is never bundled here).
 
+![God's Eye View inside the Flows tab: three months of Treasury buying and selling drawn as arrows into and out of Washington](docs/globe.png)
+
 ![Flows: who bought and sold US Treasuries, and the series furthest from their own recent past](docs/flows.png)
 
 **The pipeline.** Press **Run pipeline** (or click any agent's hypothesis) and three engines look at the strategy in turn:
@@ -383,6 +385,9 @@ This project also stands on:
 - [edgartools](https://github.com/dgunning/edgartools) (MIT) by Dwight Gunning, which reads company filings from the SEC's EDGAR system for the Search tab's deeper financials, the Value tab's ratios and, without OpenBB, the Insiders tab. It is optional: `run.py` installs it from PyPI on your computer, no copy is in this repository, and it only runs once you save your own SEC identity in Settings.
 - [NautilusTrader](https://github.com/nautechsystems/nautilus_trader) (LGPL-3.0) by Nautech Systems, behind stage 3 of DoomBot → Backtest. Optional and installed by `run.py` the same way; DoomTerminal calls it and includes none of its code.
 - [mcpt](https://github.com/neurotrader888/mcpt) (MIT) by neurotrader888: the Monte Carlo permutation tests that DoomBT, stage 1 of DoomBot → Backtest, follows. The method only; none of its code is included.
+- [God's Eye View](https://github.com/bilawalsidhu/gods-eye-view) (MIT) by Bilawal Sidhu and Halfpixel: the live 3D globe on DoomBot → Flows. DoomTerminal starts it from its own folder, frames its embed mode and draws the money layers on it through its view messages. None of its code is included; you clone it yourself.
+- The feeds behind the Flows series: [IMF PortWatch](https://portwatch.imf.org), the [OpenSky Network](https://opensky-network.org), the [USGS](https://earthquake.usgs.gov), the US Treasury's TIC data, the IMF's reserves data, the [CFTC](https://publicreporting.cftc.gov) and the [GDELT Project](https://www.gdeltproject.org). Read on your own computer under each one's terms; none of their data ships here.
+- The [Quant Guild Library](https://github.com/romanmichaelpaolucci/Quant-Guild-Library) by Roman Paolucci: its lectures prompted the point-in-time universe, the stability checks and the combined rule. Ideas only; none of its text or code is included.
 - [Television](https://github.com/telepath-computer/television) (MIT) by Telepath, the agent-facing display that DoomTerminal can send its screens to. Optional, not bundled: `run.py` installs it from npm into this folder when Node.js is present.
 - Nasdaq's public stock screener for the list of US stocks.
 - OpenBB (above), which can be chosen as the price source. It is optional: `run.py` installs it from PyPI on your computer, no copy is in this repository, and its licence is in its own repository.
