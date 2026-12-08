@@ -124,7 +124,7 @@ elif NEW_VAULT:                                      # another market's first st
     VAULT.write_note("Watchlist.md", "# Watchlist\n\n" + "".join(f"- [[{s}]] {label}\n" for s, label in markets.CUR["bench"]))
 P_PORTFOLIO = os.path.join(eng.DATA, "portfolio.json")
 INSIDERS = obbdata.Insiders(eng.DATA, ENGINE.side_limiter, ENGINE.log)      # used when Settings > Data source is OpenBB
-TABS = ("tv", "notes", "calendar", "insiders", "credit", "options", "portfolio")     # tabs Settings can hide
+TABS = ("tv", "notes", "calendar", "insiders", "credit", "options", "portfolio", "obb")     # tabs Settings can hide
 TYPES = {".woff2": "font/woff2", ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".svg": "image/svg+xml", ".ico": "image/x-icon"}
 TICKER = re.compile(r"[^A-Z0-9.\-^=]")
