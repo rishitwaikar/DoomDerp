@@ -4,7 +4,8 @@ import pandas as pd
 
 
 def compute(prices, tickers, days=252):
-    cols = {t: prices[t]["Close"] for t in tickers if prices.get(t) is not None and len(prices[t]) >= 60}
+    cols = {t: prices[t]["Close"][~prices[t].index.duplicated(keep="last")] for t in tickers
+            if prices.get(t) is not None and len(prices[t]) >= 60 and "Close" in prices[t]}      # skip frames with no Close; duplicate dates break the join
     if len(cols) < 20:
         return None
     px = pd.DataFrame(cols).sort_index().iloc[-(days + 200):]
