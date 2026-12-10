@@ -7,7 +7,8 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num = (x, d = 1) => {
-  if (x == null || isNaN(x)) return "–";
+  if (!Number.isInteger(d) || d < 0 || d > 20) d = Number.isFinite(+d) ? Math.max(0, Math.min(20, Math.trunc(+d))) : 1;
+  if (x == null || !(typeof x === "number" ? Number.isFinite(x) : Number.isFinite(+x))) return "–";
   const v = Math.abs(x) < 0.5 * Math.pow(10, -d) ? 0 : Number(x);
   return v.toLocaleString(undefined, {minimumFractionDigits: d, maximumFractionDigits: d});
 };
@@ -51,6 +52,10 @@ const S = {
   ranks: store.get("ranks", ["m3", "m6"]), sort: store.get("sort", ["rank", -1]),
   settings: null, status: null, selected: null, extra: {},
 };
+let SORTED_ROWS = null, SORTED_SOURCE = null, SORTED_KEY = "";
+if (!S.f || typeof S.f !== "object" || Array.isArray(S.f)) S.f = Object.assign({}, BASE_F);
+for (const k of ["minPrice", "minDvol", "maxFromHigh"]) if (S.f[k] != null && !Number.isFinite(+S.f[k])) S.f[k] = BASE_F[k];
+for (const k of ["stage", "industry", "q"]) if (typeof S.f[k] !== "string") S.f[k] = BASE_F[k];
 // saved browser state is untrusted input: fall back to defaults if it has the wrong shape
 if (!Array.isArray(S.ranks)) S.ranks = ["m3", "m6"];
 if (!Array.isArray(S.sort) || S.sort.length !== 2) S.sort = ["rank", -1];
@@ -79,9 +84,10 @@ window.showTab = showTab;
 
 // ------------------------------------------------------------------ data
 async function loadResults() {
-  S.data = await api("/api/results");
-  S.rows = S.data.rows || [];
-  S.rows.forEach(r => { r.stage_ord = r.st ? r.st.ord + Math.min(r.st.days, 999) / 1000 : null; r.st_days = r.st?.days ?? null; r.st_slope = r.st?.ma_slope ?? null; r.st_ext = r.st?.ext ?? null; r.st_res = r.st?.to_resistance ?? null; });
+  try { S.data = await api("/api/results"); } catch (e) { S.data = {rows: [], error: String(e)}; }
+  if (!S.data || typeof S.data !== "object" || Array.isArray(S.data)) S.data = {};
+  S.rows = Array.isArray(S.data.rows) ? S.data.rows.filter(r => r && typeof r === "object" && !Array.isArray(r)) : [];
+  S.rows.forEach(r => { r.stage_ord = r.st && Number.isFinite(+r.st.ord) ? +r.st.ord + Math.min(+r.st.days || 0, 999) / 1000 : null; r.st_days = Number.isFinite(+r.st?.days) ? +r.st.days : null; r.st_slope = Number.isFinite(+r.st?.ma_slope) ? +r.st.ma_slope : null; r.st_ext = Number.isFinite(+r.st?.ext) ? +r.st.ext : null; r.st_res = Number.isFinite(+r.st?.to_resistance) ? +r.st.to_resistance : null; });
   computeRank();
   const inds = [...new Set(S.rows.map(r => r.industry).filter(Boolean))].sort();
   $('[data-f="industry"]').innerHTML = `<option value="">All</option>` + inds.map(i => `<option${i === S.f.industry ? " selected" : ""}>${esc(i)}</option>`).join("");
@@ -93,13 +99,14 @@ async function loadResults() {
   if (CALDATA) { renderCalendar(); renderEventStrip(); }
 }
 function computeRank() {             // the average of the ticked 1-99 ranks
+  SORTED_ROWS = null;
   const ks = S.ranks.length ? S.ranks : ["m3"];
-  S.rows.forEach(r => { const v = ks.map(k => r["r_" + k]).filter(x => x != null); r.rank = v.length === ks.length ? v.reduce((a, b) => a + b, 0) / v.length : null; });
+  S.rows.forEach(r => { const v = ks.map(k => r["r_" + k]).filter(x => x != null && Number.isFinite(+x)); r.rank = v.length === ks.length ? v.reduce((a, b) => a + +b, 0) / v.length : null; });
 }
 
 // ------------------------------------------------------------------ screens
 const STAGE_CLS = {"1": "b", "2A": "g", "2": "g", "3": "w", "4": "r"};
-const stageTag = st => st ? `<span class="tag ${STAGE_CLS[st.stage]}" title="${esc(st.name)} · ${st.days} sessions · 150-day SMA ${st.ma_slope > 0 ? "+" : ""}${st.ma_slope}% over 20 sessions">${esc(st.stage)}</span>` : `<span class="muted" title="Needs about 8 months of prices">–</span>`;
+const stageTag = st => st ? `<span class="tag ${STAGE_CLS[st.stage] || "w"}" title="${esc(st.name || "Stage") } · ${num(st.days, 0)} sessions · 150-day SMA ${num(st.ma_slope, 1)}% over 20 sessions">${esc(st.stage || "?")}</span>` : `<span class="muted" title="Needs about 8 months of prices">–</span>`;
 const maDots = st => st ? [50, 100, 150, 200].map(k => { const a = st.above["s" + k]; return `<span class="ma ${a == null ? "" : a ? "y" : "n"}" title="${a == null ? "No" : a ? "Above the" : "Below the"} ${k}-day SMA">${k}</span>`; }).join("") : "";
 // stocks: the ticker with its industry underneath; other markets: the name (Gold, EUR/USD, BTC) with the symbol and group underneath
 const tkCell = r => MKT.stocks ? `<td class="l"><div class="tk">${esc(r.t)}</div><div class="nm" title="${esc(r.name)}">${esc(r.industry || "")}</div></td>`
@@ -107,8 +114,8 @@ const tkCell = r => MKT.stocks ? `<td class="l"><div class="tk">${esc(r.t)}</div
 const COLS = {
   ranks: [
     {k: MKT.stocks ? "t" : "name", l: MKT.stocks ? "Ticker" : "Name", cls: "l", cell: tkCell},
-    {k: "rank", l: "Rank", tip: "Average of the ticked 1–99 ranks against every stock in the scan (99 = best)", cell: r => `<td><span class="score"><i style="width:${Math.round((r.rank || 0) / 100 * 36)}px"></i>${num(r.rank, 0)}</span></td>`},
-    ...RANKS.map(([k, l]) => ({k: "r_" + k, l: l + " rank", tip: `1–99 rank of the ${l === "$ volume" ? "20-day average dollar volume" : l + " return"}`, cell: r => `<td>${r["r_" + k] ?? "–"}</td>`})),
+    {k: "rank", l: "Rank", tip: "Average of the ticked 1–99 ranks against every stock in the scan (99 = best)", cell: r => `<td><span class="score"><i style="width:${Math.round((Number.isFinite(+r.rank) ? r.rank : 0) / 100 * 36)}px"></i>${num(r.rank, 0)}</span></td>`},
+    ...RANKS.map(([k, l]) => ({k: "r_" + k, l: l + " rank", tip: `1–99 rank of the ${l === "$ volume" ? "20-day average dollar volume" : l + " return"}`, cell: r => `<td>${num(r["r_" + k], 0)}</td>`})),
     {k: "price", l: "Price", cell: r => `<td>${px(r.price)}</td>`}, {k: "chg", l: "Day", cell: r => `<td>${pct(r.chg)}</td>`},
     {k: "w1", l: "1W", cell: r => `<td>${pct(r.w1, 0)}</td>`}, {k: "m1", l: "1M", cell: r => `<td>${pct(r.m1, 0)}</td>`}, {k: "m3", l: "3M", cell: r => `<td>${pct(r.m3, 0)}</td>`},
     {k: "m6", l: "6M", cell: r => `<td>${pct(r.m6, 0)}</td>`}, {k: "y1", l: "12M", cell: r => `<td>${pct(r.y1, 0)}</td>`},
@@ -150,9 +157,12 @@ function syncFilters() {
     ? "Stage analysis on <b>daily</b> bars: the 150-day simple moving average (about 30 weeks) and how the 50 / 100 / 150 / 200-day averages are stacked. 1 = basing, 2 = advancing (2A = the advance began within 40 sessions and is no more than 25% above the 150-day), 3 = topping, 4 = declining. The thresholds are plain approximations in <code>scanner/stage.py</code>: always look at the chart."
     : "Tick one rank to list the stocks highest on it, or several to rank by their average. Each rank is a 1–99 percentile against every stock in your scan: returns over 1, 3, 6 and 12 months, 12-1 (12 months ago to 1 month ago), and average dollar volume.";
 }
+let filterRenderTimer = null;
 $$("#filters [data-f]").forEach(el => el.oninput = () => {
   const k = el.dataset.f; S.f[k] = el.type === "number" ? (el.value === "" ? null : +el.value) : el.value;
-  store.set("filters", S.f); renderScreens();
+  store.set("filters", S.f);
+  if (k === "q" && S.rows.length > 1000) { clearTimeout(filterRenderTimer); filterRenderTimer = setTimeout(() => { filterRenderTimer = null; renderScreens(); }, 40); }
+  else renderScreens();
 });
 function passes(r) {
   const f = S.f;
@@ -160,9 +170,9 @@ function passes(r) {
   if (f.minDvol != null && !(r.dvol_m >= f.minDvol)) return false;
   if (f.maxFromHigh != null && !(r.from_high <= f.maxFromHigh)) return false;
   if (S.view === "stage" && !r.st) return false;
-  if (f.stage && !f.stage.split(",").includes(r.st?.stage)) return false;
-  if (f.industry && r.industry !== f.industry) return false;
-  if (f.q) { const q = f.q.toLowerCase(); if (!r.t.toLowerCase().includes(q) && !(r.name || "").toLowerCase().includes(q)) return false; }
+  if (typeof f.stage === "string" && f.stage && !f.stage.split(",").includes(r.st?.stage)) return false;
+  if (typeof f.industry === "string" && f.industry && r.industry !== f.industry) return false;
+  if (typeof f.q === "string" && f.q) { const q = f.q.toLowerCase(), t = typeof r.t === "string" ? r.t : "", name = typeof r.name === "string" ? r.name : ""; if (!t.toLowerCase().includes(q) && !name.toLowerCase().includes(q)) return false; }
   return true;
 }
 function renderScreens() {
@@ -170,7 +180,14 @@ function renderScreens() {
   $("#emptyScreens").hidden = has; $("#tblScreens").parentElement.hidden = !has;
   if (!has) { $("#count").textContent = ""; return; }
   const [sk, sd] = S.sort, cols = COLS[S.view];
-  S.filtered = S.rows.filter(passes).sort((a, b) => { const x = a[sk], y = b[sk]; if (x == null) return 1; if (y == null) return -1; return typeof x === "string" ? sd * x.localeCompare(y) : sd * (x - y); });
+  const sortKey = `${sk}:${sd}`;
+  if (!SORTED_ROWS || SORTED_SOURCE !== S.rows || SORTED_KEY !== sortKey) {
+    SORTED_SOURCE = S.rows; SORTED_KEY = sortKey; SORTED_ROWS = [...S.rows];
+    const first = SORTED_ROWS.find(r => r[sk] != null)?.[sk];
+    if (typeof first === "string") SORTED_ROWS.sort((a, b) => { const x = a[sk], y = b[sk]; return x == null ? y == null ? 0 : 1 : y == null ? -1 : sd * String(x).localeCompare(String(y)); });
+    else SORTED_ROWS.sort((a, b) => { const x = a[sk], y = b[sk], xn = x != null && Number.isFinite(+x), yn = y != null && Number.isFinite(+y); return !xn ? yn ? 1 : 0 : !yn ? -1 : sd * (+x - +y); });
+  }
+  S.filtered = SORTED_ROWS.filter(passes);
   const shown = S.filtered.slice(0, 500);
   $("#count").innerHTML = `<b>${S.filtered.length.toLocaleString()}</b> matches of ${S.rows.length.toLocaleString()} ${NOUN}` + (S.filtered.length > 500 ? " · showing the top 500" : "");
   if (S.view === "stage") {         // how the whole scan splits across the stages
@@ -953,7 +970,7 @@ async function insTickerCard() {
 syncFilters();
 (async () => {
   await loadSettings().catch(e => console.error("settings", e));
-  await loadResults();
+  await loadResults().catch(e => console.error("results", e));
   pollStatus();
   const q = new URLSearchParams(location.search);          // /?tab=search&t=NVDA (links from the Notes page)
   showTab(q.get("tab") || store.get("tab", "screens"));
