@@ -479,18 +479,23 @@ def _curve(r, bench_r):
     return out
 
 
+_TRIALS = threading.Lock()
+
+
 def _trials(kind):
     """How many backtests of this bot have been run on this computer [16.2]: every extra try makes a lucky result likelier."""
     os.makedirs(DIR, exist_ok=True)
     path = os.path.join(DIR, "trials.json")
-    try:
-        with open(path) as f:
-            t = json.load(f)
-    except (OSError, ValueError):
-        t = {}
-    t[kind] = int(t.get(kind, 0)) + 1
-    with open(path, "w") as f:
-        json.dump(t, f)
+    with _TRIALS:                                    # concurrent backtests must not lose counts or truncate the file
+        try:
+            with open(path) as f:
+                t = json.load(f)
+        except (OSError, ValueError):
+            t = {}
+        t[kind] = int(t.get(kind, 0)) + 1
+        with open(path + ".tmp", "w") as f:
+            json.dump(t, f)
+        os.replace(path + ".tmp", path)
     return t[kind]
 
 
